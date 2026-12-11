@@ -74,6 +74,8 @@ export default function RentarAutoPage() {
   const [loadingFile, setLoadingFile] = useState<{ [key: string]: boolean }>({});
   const [isSending, setIsSending] = useState(false);
   const [submitStatus, setSubmitStatus] = useState<'idle' | 'success' | 'error'>('idle');
+  const [submitError, setSubmitError] = useState<string>('');
+  const [hasSigned, setHasSigned] = useState(false);
 
   // Referencias para firma y cámara
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -81,34 +83,121 @@ export default function RentarAutoPage() {
   const [cameraActive, setCameraActive] = useState(false);
   const isDrawing = useRef(false);
 
+  const isUploadingAnyFile = Object.values(loadingFile).some(Boolean);
+
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     setFormData(prev => ({ ...prev, [e.target.name]: e.target.value }));
+  };
+
+  const dataUrlToBlob = (dataUrl: string): Blob => {
+    const [header, base64] = dataUrl.split(',');
+    const mimeMatch = header.match(/data:([^;]+);/);
+    const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: mime });
+  };
+
+  const compressImageFile = (
+    file: File | Blob,
+    maxDimension = 1200,
+    quality = 0.72
+  ): Promise<{ blob: Blob; dataUrl: string }> => {
+    return new Promise((resolve, reject) => {
+      const objectUrl = URL.createObjectURL(file);
+      const img = new Image();
+
+      img.onload = () => {
+        try {
+          const renderCompressed = (targetMax: number, targetQuality: number) => {
+            let { width, height } = img;
+            if (width > targetMax || height > targetMax) {
+              if (width >= height) {
+                height = Math.round((height * targetMax) / width);
+                width = targetMax;
+              } else {
+                width = Math.round((width * targetMax) / height);
+                height = targetMax;
+              }
+            }
+
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) throw new Error('No se pudo inicializar el canvas para comprimir la imagen.');
+
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, width, height);
+            ctx.drawImage(img, 0, 0, width, height);
+            return canvas.toDataURL('image/jpeg', targetQuality);
+          };
+
+          let dataUrl = renderCompressed(maxDimension, quality);
+          // Si sigue pesando más de ~240 KB en base64, comprimimos un poco más
+          if (dataUrl.length > 240_000) {
+            dataUrl = renderCompressed(900, 0.55);
+          }
+
+          URL.revokeObjectURL(objectUrl);
+          resolve({ blob: dataUrlToBlob(dataUrl), dataUrl });
+        } catch (err) {
+          URL.revokeObjectURL(objectUrl);
+          reject(err);
+        }
+      };
+
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error('No se pudo leer la imagen seleccionada.'));
+      };
+
+      img.src = objectUrl;
+    });
+  };
+
+  const uploadBlobWithFallback = async (
+    blob: Blob,
+    fallbackDataUrl: string,
+    pathKey: string,
+    extension = 'jpg'
+  ): Promise<string> => {
+    const uploadPromise = (async () => {
+      const storageRef = ref(storage, `rentals/${Date.now()}_${pathKey}.${extension}`);
+      const metadata = {
+        contentType: blob.type || (extension === 'png' ? 'image/png' : 'image/jpeg'),
+        customMetadata: {
+          uploadedBy: user?.uid || 'anonymous'
+        }
+      };
+      const snapshot = await uploadBytes(storageRef, blob, metadata);
+      return await getDownloadURL(snapshot.ref);
+    })();
+
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('Tiempo de espera agotado al subir a Storage')), 10_000)
+    );
+
+    try {
+      return await Promise.race([uploadPromise, timeoutPromise]);
+    } catch (err) {
+      console.warn(`Storage upload fallback (${pathKey}) a DataURL comprimido:`, err);
+      return fallbackDataUrl;
+    }
   };
 
   const uploadToFirebase = async (file: File, pathKey: string, setUrl: (url: string) => void) => {
     setLoadingFile(prev => ({ ...prev, [pathKey]: true }));
     try {
-      const storageRef = ref(storage, `rentals/${Date.now()}_${pathKey}_${file.name}`);
-      const metadata = {
-        contentType: file.type,
-        customMetadata: {
-          uploadedBy: user?.uid || 'anonymous'
-        }
-      };
-
-      const snapshot = await uploadBytes(storageRef, file, metadata);
-      const url = await getDownloadURL(snapshot.ref);
-      setUrl(url);
-    } catch (err: any) {
-      console.warn("Storage upload warning, fallback to base64 data URL:", err);
-      // Fallback transparente a DataURL
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        if (typeof reader.result === 'string') {
-          setUrl(reader.result);
-        }
-      };
-      reader.readAsDataURL(file);
+      const { blob, dataUrl } = await compressImageFile(file, 1200, 0.72);
+      const finalUrl = await uploadBlobWithFallback(blob, dataUrl, pathKey, 'jpg');
+      setUrl(finalUrl);
+    } catch (err) {
+      console.error(`Error al procesar imagen (${pathKey}):`, err);
+      alert('No se pudo procesar la imagen seleccionada. Por favor intenta con una foto en formato JPG o PNG.');
     } finally {
       setLoadingFile(prev => ({ ...prev, [pathKey]: false }));
     }
@@ -128,25 +217,49 @@ export default function RentarAutoPage() {
     }
   };
 
-  const captureSelfie = () => {
+  const captureSelfie = async () => {
     if (!videoRef.current) return;
+    const rawWidth = videoRef.current.videoWidth || 640;
+    const rawHeight = videoRef.current.videoHeight || 480;
+    const maxDim = 640;
+    let width = rawWidth;
+    let height = rawHeight;
+    if (width > maxDim || height > maxDim) {
+      if (width >= height) {
+        height = Math.round((height * maxDim) / width);
+        width = maxDim;
+      } else {
+        width = Math.round((width * maxDim) / height);
+        height = maxDim;
+      }
+    }
+
     const canvas = document.createElement('canvas');
-    canvas.width = videoRef.current.videoWidth || 640;
-    canvas.height = videoRef.current.videoHeight || 480;
+    canvas.width = width;
+    canvas.height = height;
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+      ctx.drawImage(videoRef.current, 0, 0, width, height);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
       setSelfieImg(dataUrl);
-      
+
       const stream = videoRef.current.srcObject as MediaStream;
       stream?.getTracks().forEach(track => track.stop());
       setCameraActive(false);
+
+      setLoadingFile(prev => ({ ...prev, selfie: true }));
+      try {
+        const finalUrl = await uploadBlobWithFallback(dataUrlToBlob(dataUrl), dataUrl, 'selfie', 'jpg');
+        setSelfieImg(finalUrl);
+      } finally {
+        setLoadingFile(prev => ({ ...prev, selfie: false }));
+      }
     }
   };
 
   const startDrawing = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
     isDrawing.current = true;
+    setHasSigned(true);
     draw(e);
   };
 
@@ -166,23 +279,33 @@ export default function RentarAutoPage() {
     ctx.strokeStyle = '#003853';
 
     const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
     const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
     const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY;
+    const x = (clientX - rect.left) * scaleX;
+    const y = (clientY - rect.top) * scaleY;
 
-    ctx.lineTo(clientX - rect.left, clientY - rect.top);
+    ctx.lineTo(x, y);
     ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(clientX - rect.left, clientY - rect.top);
+    ctx.moveTo(x, y);
   };
 
   const clearSignature = () => {
     const ctx = canvasRef.current?.getContext('2d');
     ctx?.clearRect(0, 0, canvasRef.current?.width || 0, canvasRef.current?.height || 0);
+    setHasSigned(false);
   };
 
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
+    if (isUploadingAnyFile) {
+      alert("Por favor espere a que terminen de cargarse los archivos antes de enviar.");
+      return;
+    }
+
     if (!termsAccepted) { 
       alert("Debe aceptar los Términos y Condiciones de renta de vehículos para continuar."); 
       return; 
@@ -193,12 +316,24 @@ export default function RentarAutoPage() {
       return;
     }
 
+    if (!hasSigned) {
+      alert("Por favor dibuje su firma digital en el recuadro antes de enviar la solicitud.");
+      return;
+    }
+
     setIsSending(true);
     setSubmitStatus('idle');
+    setSubmitError('');
 
     let signatureImgUrl = '';
     if (canvasRef.current) {  
-      signatureImgUrl = canvasRef.current.toDataURL('image/png');
+      const signatureDataUrl = canvasRef.current.toDataURL('image/png');
+      signatureImgUrl = await uploadBlobWithFallback(
+        dataUrlToBlob(signatureDataUrl),
+        signatureDataUrl,
+        'firma',
+        'png'
+      );
     }
 
     const timestamp = new Date().toISOString();
@@ -214,14 +349,24 @@ export default function RentarAutoPage() {
     };
 
     try {
-      // Guardamos la solicitud en Firestore
-      await addDoc(collection(db, 'rentals'), requestBody);
+      // 1. Intentamos guardar en Firestore si el documento cabe bajo el límite de 1 MiB,
+      // pero sin bloquear el envío del correo si las reglas de Firestore restringen el acceso cliente.
+      let savedDocId: string | undefined;
+      try {
+        const approxBytes = new Blob([JSON.stringify(requestBody)]).size;
+        if (approxBytes < 900_000) {
+          const docRef = await addDoc(collection(db, 'rentals'), requestBody);
+          savedDocId = docRef.id;
+        }
+      } catch (firestoreErr) {
+        console.warn('No se pudo guardar directamente en Firestore desde el cliente:', firestoreErr);
+      }
 
-      // Enviamos el correo de notificación mediante Resend
+      // 2. Enviamos el correo de notificación mediante la API (pasando el ID si ya se guardó para evitar duplicados)
       const response = await fetch('/api/send-rent-request', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(requestBody)
+        body: JSON.stringify(savedDocId ? { ...requestBody, id: savedDocId } : requestBody)
       });
 
       if (response.ok) {
@@ -233,10 +378,25 @@ export default function RentarAutoPage() {
         setSelfieImg('');
         setTermsAccepted(false);
       } else {
+        let errorMessage = 'Hubo un error al procesar el envío. Por favor, verifica tu conexión o intenta más tarde.';
+        if (response.status === 413) {
+          errorMessage = 'Las imágenes adjuntas superan el tamaño permitido. Intenta cargar fotos más livianas.';
+        } else {
+          try {
+            const errorData = await response.json();
+            if (errorData?.message) {
+              errorMessage = errorData.message;
+            }
+          } catch {
+            // Mantenemos el mensaje por defecto si la respuesta no es JSON
+          }
+        }
+        setSubmitError(errorMessage);
         setSubmitStatus('error');
       }
     } catch (err) {
       console.error('Error al procesar solicitud de renta:', err);
+      setSubmitError('Hubo un error al procesar el envío. Por favor, verifica tu conexión o intenta más tarde.');
       setSubmitStatus('error');
     } finally {
       setIsSending(false);
@@ -244,7 +404,7 @@ export default function RentarAutoPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/60 py-12 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen overflow-x-hidden bg-slate-50/60 py-12 px-4 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-4xl">
         
         {/* Cabecera de Página */}
@@ -282,7 +442,7 @@ export default function RentarAutoPage() {
                   required 
                   value={formData.firstName} 
                   onChange={handleInputChange} 
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                  className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                   placeholder="Ej. Juan Carlos" 
                 />
               </div>
@@ -295,7 +455,7 @@ export default function RentarAutoPage() {
                   required 
                   value={formData.lastName} 
                   onChange={handleInputChange} 
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                  className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                   placeholder="Ej. Pérez Gómez" 
                 />
               </div>
@@ -308,7 +468,7 @@ export default function RentarAutoPage() {
                   required 
                   value={formData.idNumber} 
                   onChange={handleInputChange} 
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                  className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                   placeholder="Ej. 0501-1990-12345" 
                 />
               </div>
@@ -321,7 +481,7 @@ export default function RentarAutoPage() {
                   required 
                   value={formData.birthDate} 
                   onChange={handleInputChange} 
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                  className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                 />
               </div>
 
@@ -333,7 +493,7 @@ export default function RentarAutoPage() {
                   required 
                   value={formData.licenseNumber} 
                   onChange={handleInputChange} 
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                  className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                   placeholder="Ej. HN-0501199012345" 
                 />
               </div>
@@ -346,7 +506,7 @@ export default function RentarAutoPage() {
                   required 
                   value={formData.licenseExpiry} 
                   onChange={handleInputChange} 
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                  className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                 />
               </div>
 
@@ -358,7 +518,7 @@ export default function RentarAutoPage() {
                   required 
                   value={formData.email} 
                   onChange={handleInputChange} 
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                  className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                   placeholder="nombre@correo.com" 
                 />
               </div>
@@ -371,7 +531,7 @@ export default function RentarAutoPage() {
                   required 
                   value={formData.phone} 
                   onChange={handleInputChange} 
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                  className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                   placeholder="Ej. +504 9999-9999" 
                 />
               </div>
@@ -385,7 +545,7 @@ export default function RentarAutoPage() {
                     required 
                     value={formData.address} 
                     onChange={handleInputChange} 
-                    className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                    className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                     placeholder="Colonia, calle, número de casa" 
                   />
                 </div>
@@ -396,7 +556,7 @@ export default function RentarAutoPage() {
                     name="referencePoint" 
                     value={formData.referencePoint} 
                     onChange={handleInputChange} 
-                    className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                    className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                     placeholder="Cerca de..." 
                   />
                 </div>
@@ -411,7 +571,7 @@ export default function RentarAutoPage() {
                     required 
                     value={formData.city} 
                     onChange={handleInputChange} 
-                    className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                    className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                     placeholder="San Pedro Sula" 
                   />
                 </div>
@@ -423,7 +583,7 @@ export default function RentarAutoPage() {
                     required 
                     value={formData.state} 
                     onChange={handleInputChange} 
-                    className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                    className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                     placeholder="Cortés" 
                   />
                 </div>
@@ -434,7 +594,7 @@ export default function RentarAutoPage() {
                     name="zipCode" 
                     value={formData.zipCode} 
                     onChange={handleInputChange} 
-                    className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                    className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                     placeholder="21101" 
                   />
                 </div>
@@ -444,7 +604,7 @@ export default function RentarAutoPage() {
                     name="country" 
                     value={formData.country} 
                     onChange={handleInputChange} 
-                    className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] font-semibold text-slate-700 transition"
+                    className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] font-semibold text-slate-700 transition"
                   >
                     <option value="Honduras">Honduras</option>
                     <option value="Estados Unidos">Estados Unidos</option>
@@ -474,7 +634,7 @@ export default function RentarAutoPage() {
                   required 
                   value={formData.workCompany} 
                   onChange={handleInputChange} 
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                  className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                   placeholder="Empresa donde labora" 
                 />
               </div>
@@ -487,7 +647,7 @@ export default function RentarAutoPage() {
                   required 
                   value={formData.workPosition} 
                   onChange={handleInputChange} 
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                  className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                   placeholder="Puesto o profesión" 
                 />
               </div>
@@ -500,7 +660,7 @@ export default function RentarAutoPage() {
                   required 
                   value={formData.workEmail} 
                   onChange={handleInputChange} 
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                  className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                   placeholder="correo@empresa.com" 
                 />
               </div>
@@ -513,7 +673,7 @@ export default function RentarAutoPage() {
                   required 
                   value={formData.workPhone} 
                   onChange={handleInputChange} 
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                  className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                   placeholder="Teléfono fijo o móvil laboral" 
                 />
               </div>
@@ -527,7 +687,7 @@ export default function RentarAutoPage() {
                     required 
                     value={formData.workAddress1} 
                     onChange={handleInputChange} 
-                    className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                    className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                     placeholder="Dirección laboral principal" 
                   />
                 </div>
@@ -538,7 +698,7 @@ export default function RentarAutoPage() {
                     name="workAddress2" 
                     value={formData.workAddress2} 
                     onChange={handleInputChange} 
-                    className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                    className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                     placeholder="Edificio, suite o piso" 
                   />
                 </div>
@@ -553,7 +713,7 @@ export default function RentarAutoPage() {
                     required 
                     value={formData.workCity} 
                     onChange={handleInputChange} 
-                    className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                    className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                   />
                 </div>
                 <div>
@@ -564,7 +724,7 @@ export default function RentarAutoPage() {
                     required 
                     value={formData.workState} 
                     onChange={handleInputChange} 
-                    className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                    className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                   />
                 </div>
                 <div>
@@ -574,7 +734,7 @@ export default function RentarAutoPage() {
                     name="workZipCode" 
                     value={formData.workZipCode} 
                     onChange={handleInputChange} 
-                    className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                    className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                   />
                 </div>
               </div>
@@ -599,7 +759,7 @@ export default function RentarAutoPage() {
                   name="stayAddress1" 
                   value={formData.stayAddress1} 
                   onChange={handleInputChange} 
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                  className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                   placeholder="Hotel, Airbnb o residencia temporal" 
                 />
               </div>
@@ -611,7 +771,7 @@ export default function RentarAutoPage() {
                   name="stayAddress2" 
                   value={formData.stayAddress2} 
                   onChange={handleInputChange} 
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                  className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                   placeholder="Habitación, apartamento o torre" 
                 />
               </div>
@@ -624,7 +784,7 @@ export default function RentarAutoPage() {
                     name="stayCity" 
                     value={formData.stayCity} 
                     onChange={handleInputChange} 
-                    className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                    className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                   />
                 </div>
                 <div>
@@ -634,7 +794,7 @@ export default function RentarAutoPage() {
                     name="stayState" 
                     value={formData.stayState} 
                     onChange={handleInputChange} 
-                    className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                    className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                   />
                 </div>
                 <div>
@@ -644,7 +804,7 @@ export default function RentarAutoPage() {
                     name="stayZipCode" 
                     value={formData.stayZipCode} 
                     onChange={handleInputChange} 
-                    className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                    className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                   />
                 </div>
               </div>
@@ -670,7 +830,7 @@ export default function RentarAutoPage() {
                   required 
                   value={formData.pickupDate} 
                   onChange={handleInputChange} 
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                  className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                 />
               </div>
 
@@ -682,7 +842,7 @@ export default function RentarAutoPage() {
                   required 
                   value={formData.pickupTime} 
                   onChange={handleInputChange} 
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                  className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                 />
               </div>
 
@@ -694,7 +854,7 @@ export default function RentarAutoPage() {
                   required 
                   value={formData.returnDate} 
                   onChange={handleInputChange} 
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                  className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                 />
               </div>
 
@@ -706,7 +866,7 @@ export default function RentarAutoPage() {
                   required 
                   value={formData.returnTime} 
                   onChange={handleInputChange} 
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
+                  className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] transition" 
                 />
               </div>
 
@@ -717,7 +877,7 @@ export default function RentarAutoPage() {
                   required 
                   value={formData.vehicleType} 
                   onChange={handleInputChange} 
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] font-semibold text-slate-700 transition"
+                  className="w-full min-w-0 rounded-xl border border-slate-200 p-2.5 text-base sm:text-sm bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-[#003853] font-semibold text-slate-700 transition"
                 >
                   <option value="">Seleccione el tipo de vehículo</option>
                   <option value="CityRide">CityRide (solo San Pedro Sula)</option>
@@ -766,7 +926,6 @@ export default function RentarAutoPage() {
                     <input 
                       type="file" 
                       accept="image/*" 
-                      required 
                       onChange={(e) => { 
                         if (e.target.files?.[0]) uploadToFirebase(e.target.files[0], 'licencia', setLicenseImg); 
                       }} 
@@ -806,7 +965,6 @@ export default function RentarAutoPage() {
                     <input 
                       type="file" 
                       accept="image/*" 
-                      required 
                       onChange={(e) => { 
                         if (e.target.files?.[0]) uploadToFirebase(e.target.files[0], 'identidad', setIdImg); 
                       }} 
@@ -836,6 +994,11 @@ export default function RentarAutoPage() {
                   >
                     <Trash2 className="w-3.5 h-3.5" /> Re-tomar Foto
                   </button>
+                  {loadingFile['selfie'] && (
+                    <p className="text-xs text-[#003853] mt-2 animate-pulse flex items-center justify-center gap-1.5">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" /> Procesando selfie...
+                    </p>
+                  )}
                 </div>
               ) : cameraActive ? (
                 <div className="flex flex-col items-center gap-3 animate-in fade-in duration-200">
@@ -924,9 +1087,9 @@ export default function RentarAutoPage() {
 
             <button
               type="submit"
-              disabled={isSending}
+              disabled={isSending || isUploadingAnyFile}
               className={`w-full rounded-2xl py-4 text-sm font-bold text-white shadow-lg transition flex items-center justify-center gap-2 cursor-pointer ${
-                isSending 
+                isSending || isUploadingAnyFile
                   ? 'bg-slate-400 cursor-not-allowed' 
                   : 'bg-[#003853] hover:bg-[#db5576]'
               }`}
@@ -935,6 +1098,11 @@ export default function RentarAutoPage() {
                 <>
                   <Loader2 className="w-5 h-5 animate-spin" />
                   Transmitiendo Solicitud...
+                </>
+              ) : isUploadingAnyFile ? (
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                  Procesando Imágenes...
                 </>
               ) : (
                 <>
@@ -962,7 +1130,7 @@ export default function RentarAutoPage() {
             {submitStatus === 'error' && (
               <div className="p-5 bg-rose-50 border border-rose-200 rounded-2xl text-xs font-bold text-rose-800 flex items-center justify-center gap-2.5 animate-in fade-in duration-300">
                 <XCircle className="w-5 h-5 text-rose-600 shrink-0" />
-                <span>Hubo un error al procesar el envío. Por favor, verifica tu conexión o intenta más tarde.</span>
+                <span>{submitError || 'Hubo un error al procesar el envío. Por favor, verifica tu conexión o intenta más tarde.'}</span>
               </div>
             )}
           </div>

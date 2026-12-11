@@ -178,7 +178,7 @@ export default function RentarAutoPage() {
     })();
 
     const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error('Tiempo de espera agotado al subir a Storage')), 10_000)
+      setTimeout(() => reject(new Error('Tiempo de espera agotado al subir a Storage')), 6_000)
     );
 
     try {
@@ -349,20 +349,25 @@ export default function RentarAutoPage() {
     };
 
     try {
-      // 1. Intentamos guardar en Firestore si el documento cabe bajo el límite de 1 MiB,
-      // pero sin bloquear el envío del correo si las reglas de Firestore restringen el acceso cliente.
+      // 1. Intentamos guardar en Firestore con timeout corto (5s) si el documento cabe bajo 1 MiB,
+      // sin bloquear nunca el envío del correo si las reglas de Firestore restringen la colección 'rentals'.
       let savedDocId: string | undefined;
       try {
         const approxBytes = new Blob([JSON.stringify(requestBody)]).size;
         if (approxBytes < 900_000) {
-          const docRef = await addDoc(collection(db, 'rentals'), requestBody);
+          const docRef = await Promise.race([
+            addDoc(collection(db, 'rentals'), requestBody),
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error('Tiempo de espera agotado en Firestore')), 5_000)
+            )
+          ]);
           savedDocId = docRef.id;
         }
       } catch (firestoreErr) {
         console.warn('No se pudo guardar directamente en Firestore desde el cliente:', firestoreErr);
       }
 
-      // 2. Enviamos el correo de notificación mediante la API (pasando el ID si ya se guardó para evitar duplicados)
+      // 2. Enviamos el correo de notificación mediante la API
       const response = await fetch('/api/send-rent-request', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -378,7 +383,7 @@ export default function RentarAutoPage() {
         setSelfieImg('');
         setTermsAccepted(false);
       } else {
-        let errorMessage = 'Hubo un error al procesar el envío. Por favor, verifica tu conexión o intenta más tarde.';
+        let errorMessage = `Hubo un error al procesar el envío (HTTP ${response.status}). Por favor, intenta nuevamente.`;
         if (response.status === 413) {
           errorMessage = 'Las imágenes adjuntas superan el tamaño permitido. Intenta cargar fotos más livianas.';
         } else {
@@ -388,7 +393,7 @@ export default function RentarAutoPage() {
               errorMessage = errorData.message;
             }
           } catch {
-            // Mantenemos el mensaje por defecto si la respuesta no es JSON
+            // La respuesta no es JSON (ej. timeout 504 o error HTML del servidor)
           }
         }
         setSubmitError(errorMessage);
@@ -396,7 +401,8 @@ export default function RentarAutoPage() {
       }
     } catch (err) {
       console.error('Error al procesar solicitud de renta:', err);
-      setSubmitError('Hubo un error al procesar el envío. Por favor, verifica tu conexión o intenta más tarde.');
+      const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
+      setSubmitError(`Hubo un error de conexión al procesar el envío${detail}. Por favor, intenta más tarde.`);
       setSubmitStatus('error');
     } finally {
       setIsSending(false);

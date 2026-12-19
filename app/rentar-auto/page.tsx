@@ -166,7 +166,8 @@ export default function RentarAutoPage() {
     extension = 'jpg'
   ): Promise<string> => {
     const uploadPromise = (async () => {
-      const storageRef = ref(storage, `rentals/${Date.now()}_${pathKey}.${extension}`);
+      const randomId = Math.random().toString(36).slice(2, 8);
+      const storageRef = ref(storage, `rentals/${Date.now()}_${randomId}_${pathKey}.${extension}`);
       const metadata = {
         contentType: blob.type || (extension === 'png' ? 'image/png' : 'image/jpeg'),
         customMetadata: {

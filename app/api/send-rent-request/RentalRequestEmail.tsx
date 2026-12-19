@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 export interface RentalFormData {
   firstName: string;
   lastName: string;
@@ -121,11 +123,26 @@ function renderDocumentBlock(
   return '';
 }
 
+function sanitizeFilenamePart(value: string | undefined): string {
+  if (!value) return 'cliente';
+  const cleaned = value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+  return cleaned || 'cliente';
+}
+
 export function buildRentalRequestEmail(formData: RentalFormData): {
   html: string;
   attachments: EmailAttachment[];
+  requestRefId: string;
 } {
   const attachments: EmailAttachment[] = [];
+  const requestRefId = `${Date.now()}-${randomUUID().slice(0, 8)}`;
+  const clientSlug = sanitizeFilenamePart(`${formData.firstName || ''} ${formData.lastName || ''}`);
 
   const sectionStyle =
     'margin-bottom:20px;padding:16px;border:1px solid #e2e8f0;border-radius:12px;background-color:#f8fafc;';
@@ -142,10 +159,35 @@ export function buildRentalRequestEmail(formData: RentalFormData): {
   const stayLocation = `${formData.stayCity || 'N/A'}, ${formData.stayState || 'N/A'}${formData.stayZipCode ? ` (CP: ${formData.stayZipCode})` : ''}`;
 
   const documentsHtml = [
-    renderDocumentBlock('Licencia de Conducir', formData.licenseImgUrl, 'licencia-conducir', 'licencia', attachments),
-    renderDocumentBlock('Documento de Identidad / Pasaporte', formData.idImgUrl, 'documento-identidad', 'identidad', attachments),
-    renderDocumentBlock('Fotografía Selfie del Solicitante', formData.selfieImgUrl, 'selfie-solicitante', 'selfie', attachments),
-    renderDocumentBlock('Firma Digital Trazada', formData.signatureImgUrl, 'firma-digital', 'firma', attachments, '140px'),
+    renderDocumentBlock(
+      'Licencia de Conducir',
+      formData.licenseImgUrl,
+      `licencia-${requestRefId}`,
+      `licencia-${clientSlug}-${requestRefId}`,
+      attachments
+    ),
+    renderDocumentBlock(
+      'Documento de Identidad / Pasaporte',
+      formData.idImgUrl,
+      `identidad-${requestRefId}`,
+      `identidad-${clientSlug}-${requestRefId}`,
+      attachments
+    ),
+    renderDocumentBlock(
+      'Fotografía Selfie del Solicitante',
+      formData.selfieImgUrl,
+      `selfie-${requestRefId}`,
+      `selfie-${clientSlug}-${requestRefId}`,
+      attachments
+    ),
+    renderDocumentBlock(
+      'Firma Digital Trazada',
+      formData.signatureImgUrl,
+      `firma-${requestRefId}`,
+      `firma-${clientSlug}-${requestRefId}`,
+      attachments,
+      '140px'
+    ),
   ].join('');
 
   const html = `<!DOCTYPE html>
@@ -228,5 +270,5 @@ export function buildRentalRequestEmail(formData: RentalFormData): {
   </body>
 </html>`;
 
-  return { html, attachments };
+  return { html, attachments, requestRefId };
 }

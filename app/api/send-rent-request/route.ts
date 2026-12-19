@@ -33,13 +33,16 @@ export async function POST(request: Request) {
     }
 
     const resend = new Resend(apiKey);
-    const { html, attachments } = buildRentalRequestEmail(body);
+    const { html, attachments, requestRefId } = buildRentalRequestEmail(body);
 
     const emailResponse = await resend.emails.send({
       from: 'Tekdrive Web <notifications@indevasa.com>',
       to: ['miranda.roger@gmail.com'],
       replyTo: body.email,
       subject: `Nueva Solicitud de Renta - ${body.firstName} ${body.lastName} (${body.vehicleType || 'Vehículo'})`,
+      headers: {
+        'X-Entity-Ref-ID': requestRefId,
+      },
       html,
       ...(attachments.length > 0 ? { attachments } : {}),
     });

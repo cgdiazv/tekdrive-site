@@ -58,6 +58,7 @@ export default function AutosPage() {
                   src={car.image}
                   alt={car.name}
                   fill
+                  sizes="(max-width: 768px) 100vw, 40vw"
                   className="object-contain p-2"
                 />
               </div>

@@ -62,6 +62,7 @@ export default function FeaturedCars() {
                   src={car.image}
                   alt={car.name}
                   fill
+                  sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
                   className="object-contain"
                 />
               </div>

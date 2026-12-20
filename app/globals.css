@@ -1,30 +1,25 @@
 @import "tailwindcss";
 
 /* Aquí definimos nuestras variables globales para Tailwind v4 */
-@theme {
+@theme inline {
   /* Colores Tekdrive */
   --color-tekdrive-red: #db5576;
   --color-tekdrive-red-hover: #c24a68;
   --color-tekdrive-blue: #003853;
   --color-tekdrive-footer: #4882a1;
   --color-tekdrive-footer-dark: #2a4555;
+  --font-sans: var(--font-roboto), system-ui, -apple-system, sans-serif;
 }
 
-/* El resto de tu código base (si tienes algo más, déjalo aquí abajo) */
 :root {
   --background: #ffffff;
   --foreground: #171717;
+  color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
+html,
 body {
   color: var(--foreground);
-  background: var(--background);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--background);
+  font-family: var(--font-roboto), system-ui, -apple-system, sans-serif;
 }

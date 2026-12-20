@@ -5,18 +5,19 @@ import { ShieldCheck, Tag, Truck, Settings } from 'lucide-react';
 
 export default function Home() {
   return (
-    <main 
-      className="min-h-screen flex flex-col"
+    <div 
+      className="min-h-screen flex flex-col bg-white"
       style={{ fontFamily: 'var(--font-roboto), sans-serif' }}
     >
       {/* 1. HERO SECTION */}
-      <section className="relative w-full h-[80vh] flex items-center justify-center">
+      <section className="relative isolate overflow-hidden w-full h-[80vh] bg-[#003853] flex items-center justify-center">
         {/* Background Image Container */}
-        <div className="absolute inset-0 w-full h-full -z-10">
+        <div className="absolute inset-0 w-full h-full z-0">
           <Image
             src="/header.webp"
             alt="Tekdrive Rent A Car Header"
             fill
+            sizes="100vw"
             className="object-cover object-center"
             priority
           />
@@ -158,6 +159,6 @@ export default function Home() {
   </div>
 </section>
       
-    </main>
+    </div>
   );
 }

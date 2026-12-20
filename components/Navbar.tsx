@@ -19,13 +19,13 @@ export default function Navbar() {
       <div className="max-w-screen-xl mx-auto flex items-center justify-between">
         
         {/* Logo Section */}
-        <Link href="/" className="flex items-center">
+        <Link href="/" className="flex items-center shrink-0">
           <Image 
             src="/logo.webp" 
             alt="Tekdrive Rent A Car Logo" 
-            width={180} 
-            height={50} 
-            className="object-contain"
+            width={158} 
+            height={60} 
+            className="h-[52px] sm:h-[60px] w-auto object-contain"
             priority
           />
         </Link>

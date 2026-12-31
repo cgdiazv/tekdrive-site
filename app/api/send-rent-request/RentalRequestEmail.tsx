@@ -34,6 +34,13 @@ export interface RentalFormData {
   returnDate: string;
   returnTime: string;
   vehicleType: string;
+  autoId?: string;
+  nombreAuto?: string;
+  autoYear?: string;
+  autoColor?: string;
+  precioPorDia?: number;
+  dias?: number;
+  total?: number;
   licenseImgUrl: string;
   idImgUrl: string;
   selfieImgUrl: string;
@@ -252,9 +259,20 @@ export function buildRentalRequestEmail(formData: RentalFormData): {
 
       <div style="${sectionStyle}">
         <h2 style="${headingStyle}">5. Detalles de la Renta</h2>
+        ${
+          formData.nombreAuto
+            ? `<p style="${fieldStyle}"><span style="${labelStyle}">Vehículo Cotizado:</span> <strong>${escapeHtml(formData.nombreAuto)}${formData.autoYear ? ` (${escapeHtml(formData.autoYear)})` : ''}${formData.autoColor ? ` — ${escapeHtml(formData.autoColor)}` : ''}</strong></p>`
+            : ''
+        }
         <p style="${fieldStyle}"><span style="${labelStyle}">Tipo de Vehículo Seleccionado:</span> <strong>${escapeHtml(formData.vehicleType || 'N/A')}</strong></p>
         ${field('Fecha y Hora de Recogida', `${formData.pickupDate || 'N/A'} a las ${formData.pickupTime || 'N/A'}`)}
         ${field('Fecha y Hora de Devolución', `${formData.returnDate || 'N/A'} a las ${formData.returnTime || 'N/A'}`)}
+        ${formData.dias ? field('Días Estimados', String(formData.dias)) : ''}
+        ${
+          formData.total
+            ? `<p style="${fieldStyle}"><span style="${labelStyle}">Total Estimado:</span> <strong style="color:#db5576;">L.${Number(formData.total).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></p>`
+            : ''
+        }
       </div>
 
       <div style="${sectionStyle}">

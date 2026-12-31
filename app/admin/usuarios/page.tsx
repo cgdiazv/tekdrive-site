@@ -102,9 +102,9 @@ export default function AdminUsuariosPage() {
   }, []);
 
   const loadData = useCallback(async () => {
-    const [usersRes, reservasRes] = await Promise.allSettled([
+    const [usersRes, rentalsRes] = await Promise.allSettled([
       getDocs(collection(db, 'usuarios')),
-      getDocs(collection(db, 'reservas')),
+      getDocs(collection(db, 'rentals')),
     ]);
 
     if (usersRes.status === 'fulfilled') {
@@ -142,18 +142,19 @@ export default function AdminUsuariosPage() {
       showToast('error', 'No se pudo cargar la colección "usuarios" desde la base de datos.');
     }
 
-    if (reservasRes.status === 'fulfilled') {
-      const list: UserReservationSummary[] = reservasRes.value.docs.map((d) => {
+    if (rentalsRes.status === 'fulfilled') {
+      const list: UserReservationSummary[] = rentalsRes.value.docs.map((d) => {
         const data = d.data();
+        const rawStatus = String(data.status || 'Pendiente');
         return {
           id: d.id,
-          clienteId: typeof data.clienteId === 'string' ? data.clienteId : undefined,
+          clienteId: typeof data.userId === 'string' ? data.userId : undefined,
           email: typeof data.email === 'string' ? data.email.toLowerCase() : undefined,
-          nombreAuto: String(data.nombreAuto || 'Vehículo'),
-          fechaInicio: String(data.fechaInicio || '—'),
-          fechaFin: String(data.fechaFin || '—'),
+          nombreAuto: String(data.nombreAuto || data.vehicleType || 'Vehículo'),
+          fechaInicio: String(data.pickupDate || '—'),
+          fechaFin: String(data.returnDate || '—'),
           total: Number(data.total || 0),
-          estado: String(data.estado || 'Pendiente'),
+          estado: rawStatus.toLowerCase() === 'confirmada' ? 'Aprobada' : rawStatus,
         };
       });
       setReservations(list);

@@ -31,31 +31,10 @@ import {
   Phone,
   Mail,
   Calendar,
-  Car,
-  FileText,
   CheckCircle2,
   AlertCircle,
   Save,
 } from 'lucide-react';
-
-interface FleetReservation {
-  id: string;
-  autoId?: string | number;
-  nombreAuto: string;
-  clienteId?: string;
-  nombre: string;
-  apellido: string;
-  email: string;
-  telefono: string;
-  fechaInicio: string;
-  fechaFin: string;
-  dias: number;
-  total: number;
-  estado: string;
-  metodoRegistro?: string;
-  fechaCreacion?: unknown;
-  notasAdmin?: string;
-}
 
 interface RentalRequest {
   id: string;
@@ -76,6 +55,12 @@ interface RentalRequest {
   returnDate?: string;
   returnTime?: string;
   vehicleType?: string;
+  nombreAuto?: string;
+  autoYear?: string;
+  autoColor?: string;
+  dias?: number;
+  total?: number;
+  metodoRegistro?: string;
   licenseImgUrl?: string;
   idImgUrl?: string;
   selfieImgUrl?: string;
@@ -85,61 +70,44 @@ interface RentalRequest {
   notasAdmin?: string;
 }
 
-export default function AdminReservasPage() {
-  const [activeTab, setActiveTab] = useState<'reservas' | 'rentals'>('reservas');
+type SolicitudSortKey =
+  | 'vehiculo'
+  | 'cliente'
+  | 'email'
+  | 'phone'
+  | 'pickupDate'
+  | 'returnDate'
+  | 'total'
+  | 'status';
+
+export default function AdminSolicitudesPage() {
   const [loading, setLoading] = useState(true);
-  const [reservations, setReservations] = useState<FleetReservation[]>([]);
-  const [rentals, setRentals] = useState<RentalRequest[]>([]);
+  const [solicitudes, setSolicitudes] = useState<RentalRequest[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('Todas');
+  const [sortConfig, setSortConfig] = useState<SortConfig<SolicitudSortKey> | null>(null);
 
-  type ReservaSortKey =
-    | 'nombreAuto'
-    | 'cliente'
-    | 'email'
-    | 'telefono'
-    | 'fechaInicio'
-    | 'fechaFin'
-    | 'total'
-    | 'estado';
-  type RentalSortKey =
-    | 'solicitante'
-    | 'email'
-    | 'phone'
-    | 'vehicleType'
-    | 'pickupDate'
-    | 'returnDate'
-    | 'status';
-
-  const [reservaSort, setReservaSort] = useState<SortConfig<ReservaSortKey> | null>(null);
-  const [rentalSort, setRentalSort] = useState<SortConfig<RentalSortKey> | null>(null);
-
-  const [selectedReserva, setSelectedReserva] = useState<FleetReservation | null>(null);
   const [selectedRental, setSelectedRental] = useState<RentalRequest | null>(null);
   const [adminNotesDraft, setAdminNotesDraft] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [newReserva, setNewReserva] = useState({
+  const [newSolicitud, setNewSolicitud] = useState({
     vehicleId: '',
-    nombre: '',
-    apellido: '',
+    firstName: '',
+    lastName: '',
     email: '',
-    telefono: '',
-    fechaInicio: '',
-    fechaFin: '',
-    estado: 'Aprobada',
+    phone: '',
+    pickupDate: '',
+    returnDate: '',
+    status: 'Aprobada',
     notasAdmin: '',
   });
 
-  const [deleteTarget, setDeleteTarget] = useState<{
-    collectionName: 'reservas' | 'rentals';
-    id: string;
-    label: string;
-  } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; label: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -150,50 +118,15 @@ export default function AdminReservasPage() {
   }, []);
 
   const loadData = useCallback(async () => {
-    const [reservasRes, rentalsRes, vehiclesRes] = await Promise.allSettled([
-      getDocs(collection(db, 'reservas')),
+    const [rentalsRes, vehiclesRes] = await Promise.allSettled([
       getDocs(collection(db, 'rentals')),
       fetchVehicles(),
     ]);
 
-    if (reservasRes.status === 'fulfilled') {
-      const list: FleetReservation[] = reservasRes.value.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          autoId: data.autoId,
-          nombreAuto: String(data.nombreAuto || 'Vehículo'),
-          clienteId: typeof data.clienteId === 'string' ? data.clienteId : undefined,
-          nombre: String(data.nombre || ''),
-          apellido: String(data.apellido || ''),
-          email: String(data.email || ''),
-          telefono: String(data.telefono || ''),
-          fechaInicio: String(data.fechaInicio || '—'),
-          fechaFin: String(data.fechaFin || '—'),
-          dias: Number(data.dias || 0),
-          total: Number(data.total || 0),
-          estado:
-            String(data.estado || 'Pendiente').toLowerCase() === 'confirmada'
-              ? 'Aprobada'
-              : String(data.estado || 'Pendiente'),
-          metodoRegistro: typeof data.metodoRegistro === 'string' ? data.metodoRegistro : 'Web',
-          fechaCreacion: data.fechaCreacion,
-          notasAdmin: typeof data.notasAdmin === 'string' ? data.notasAdmin : '',
-        };
-      });
-      list.sort((a, b) => {
-        const tA = parseFirestoreDate(a.fechaCreacion)?.getTime() || 0;
-        const tB = parseFirestoreDate(b.fechaCreacion)?.getTime() || 0;
-        return tB - tA;
-      });
-      setReservations(list);
-    } else {
-      showToast('error', 'No se pudo cargar la colección "reservas" desde la base de datos.');
-    }
-
     if (rentalsRes.status === 'fulfilled') {
       const list: RentalRequest[] = rentalsRes.value.docs.map((d) => {
         const data = d.data();
+        const rawStatus = String(data.status || 'Pendiente');
         return {
           id: d.id,
           firstName: String(data.firstName || ''),
@@ -208,29 +141,35 @@ export default function AdminReservasPage() {
           country: typeof data.country === 'string' ? data.country : '',
           workCompany: typeof data.workCompany === 'string' ? data.workCompany : '',
           workPosition: typeof data.workPosition === 'string' ? data.workPosition : '',
-          pickupDate: typeof data.pickupDate === 'string' ? data.pickupDate : '—',
+          pickupDate: typeof data.pickupDate === 'string' ? data.pickupDate : '',
           pickupTime: typeof data.pickupTime === 'string' ? data.pickupTime : '',
-          returnDate: typeof data.returnDate === 'string' ? data.returnDate : '—',
+          returnDate: typeof data.returnDate === 'string' ? data.returnDate : '',
           returnTime: typeof data.returnTime === 'string' ? data.returnTime : '',
           vehicleType: typeof data.vehicleType === 'string' ? data.vehicleType : 'Vehículo',
+          nombreAuto: typeof data.nombreAuto === 'string' ? data.nombreAuto : '',
+          autoYear: typeof data.autoYear === 'string' ? data.autoYear : '',
+          autoColor: typeof data.autoColor === 'string' ? data.autoColor : '',
+          dias: typeof data.dias === 'number' ? data.dias : Number(data.dias || 0),
+          total: typeof data.total === 'number' ? data.total : Number(data.total || 0),
+          metodoRegistro: typeof data.metodoRegistro === 'string' ? data.metodoRegistro : '',
           licenseImgUrl: typeof data.licenseImgUrl === 'string' ? data.licenseImgUrl : '',
           idImgUrl: typeof data.idImgUrl === 'string' ? data.idImgUrl : '',
           selfieImgUrl: typeof data.selfieImgUrl === 'string' ? data.selfieImgUrl : '',
           signatureImgUrl: typeof data.signatureImgUrl === 'string' ? data.signatureImgUrl : '',
-          status:
-            String(data.status || 'Pendiente').toLowerCase() === 'confirmada'
-              ? 'Aprobada'
-              : String(data.status || 'Pendiente'),
+          status: rawStatus.toLowerCase() === 'confirmada' ? 'Aprobada' : rawStatus,
           createdAt: data.createdAt,
           notasAdmin: typeof data.notasAdmin === 'string' ? data.notasAdmin : '',
         };
       });
+
       list.sort((a, b) => {
         const tA = parseFirestoreDate(a.createdAt)?.getTime() || 0;
         const tB = parseFirestoreDate(b.createdAt)?.getTime() || 0;
         return tB - tA;
       });
-      setRentals(list);
+      setSolicitudes(list);
+    } else {
+      showToast('error', 'No se pudieron cargar las solicitudes desde la base de datos.');
     }
 
     if (vehiclesRes.status === 'fulfilled') {
@@ -259,26 +198,10 @@ export default function AdminReservasPage() {
     void loadData();
   };
 
-  const handleUpdateReservaStatus = async (id: string, nextStatus: string) => {
-    try {
-      await updateDoc(doc(db, 'reservas', id), { estado: nextStatus });
-      setReservations((prev) =>
-        prev.map((r) => (r.id === id ? { ...r, estado: nextStatus } : r))
-      );
-      if (selectedReserva?.id === id) {
-        setSelectedReserva((prev) => (prev ? { ...prev, estado: nextStatus } : null));
-      }
-      showToast('success', `Estado actualizado a "${nextStatus}".`);
-    } catch (error) {
-      console.error('Error actualizando estado:', error);
-      showToast('error', 'No se pudo actualizar el estado en la base de datos.');
-    }
-  };
-
-  const handleUpdateRentalStatus = async (id: string, nextStatus: string) => {
+  const handleUpdateStatus = async (id: string, nextStatus: string) => {
     try {
       await updateDoc(doc(db, 'rentals', id), { status: nextStatus });
-      setRentals((prev) =>
+      setSolicitudes((prev) =>
         prev.map((r) => (r.id === id ? { ...r, status: nextStatus } : r))
       );
       if (selectedRental?.id === id) {
@@ -291,21 +214,14 @@ export default function AdminReservasPage() {
     }
   };
 
-  const handleSaveNotes = async (collectionName: 'reservas' | 'rentals', id: string) => {
+  const handleSaveNotes = async (id: string) => {
     setSavingNotes(true);
     try {
-      await updateDoc(doc(db, collectionName, id), { notasAdmin: adminNotesDraft });
-      if (collectionName === 'reservas') {
-        setReservations((prev) =>
-          prev.map((r) => (r.id === id ? { ...r, notasAdmin: adminNotesDraft } : r))
-        );
-        setSelectedReserva((prev) => (prev ? { ...prev, notasAdmin: adminNotesDraft } : null));
-      } else {
-        setRentals((prev) =>
-          prev.map((r) => (r.id === id ? { ...r, notasAdmin: adminNotesDraft } : r))
-        );
-        setSelectedRental((prev) => (prev ? { ...prev, notasAdmin: adminNotesDraft } : null));
-      }
+      await updateDoc(doc(db, 'rentals', id), { notasAdmin: adminNotesDraft });
+      setSolicitudes((prev) =>
+        prev.map((r) => (r.id === id ? { ...r, notasAdmin: adminNotesDraft } : r))
+      );
+      setSelectedRental((prev) => (prev ? { ...prev, notasAdmin: adminNotesDraft } : null));
       showToast('success', 'Notas guardadas correctamente.');
     } catch (error) {
       console.error('Error guardando notas:', error);
@@ -319,30 +235,25 @@ export default function AdminReservasPage() {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      await deleteDoc(doc(db, deleteTarget.collectionName, deleteTarget.id));
-      if (deleteTarget.collectionName === 'reservas') {
-        setReservations((prev) => prev.filter((r) => r.id !== deleteTarget.id));
-        if (selectedReserva?.id === deleteTarget.id) setSelectedReserva(null);
-      } else {
-        setRentals((prev) => prev.filter((r) => r.id !== deleteTarget.id));
-        if (selectedRental?.id === deleteTarget.id) setSelectedRental(null);
-      }
+      await deleteDoc(doc(db, 'rentals', deleteTarget.id));
+      setSolicitudes((prev) => prev.filter((r) => r.id !== deleteTarget.id));
+      if (selectedRental?.id === deleteTarget.id) setSelectedRental(null);
       setDeleteTarget(null);
-      showToast('success', 'Registro eliminado correctamente.');
+      showToast('success', 'Solicitud eliminada correctamente.');
     } catch (error) {
-      console.error('Error eliminando registro:', error);
-      showToast('error', 'No se pudo eliminar el registro.');
+      console.error('Error eliminando solicitud:', error);
+      showToast('error', 'No se pudo eliminar la solicitud.');
     } finally {
       setDeleting(false);
     }
   };
 
-  // Calculo para reserva manual
-  const selectedNewVehicle = vehicles.find((v) => v.id === newReserva.vehicleId);
+  // Cálculo para nueva solicitud manual
+  const selectedNewVehicle = vehicles.find((v) => v.id === newSolicitud.vehicleId);
   const manualDays = (() => {
-    if (!newReserva.fechaInicio || !newReserva.fechaFin) return 0;
-    const start = new Date(newReserva.fechaInicio);
-    const end = new Date(newReserva.fechaFin);
+    if (!newSolicitud.pickupDate || !newSolicitud.returnDate) return 0;
+    const start = new Date(newSolicitud.pickupDate);
+    const end = new Date(newSolicitud.returnDate);
     const diff = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
     return diff > 0 ? diff : 0;
   })();
@@ -350,7 +261,7 @@ export default function AdminReservasPage() {
     ? manualDays * parseFloat(selectedNewVehicle.price.replace(/,/g, '') || '0')
     : 0;
 
-  const handleCreateManualReserva = async (e: React.FormEvent) => {
+  const handleCreateManualSolicitud = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedNewVehicle || manualDays <= 0) {
       showToast('error', 'Selecciona un vehículo y un rango de fechas válido.');
@@ -360,114 +271,79 @@ export default function AdminReservasPage() {
     setCreating(true);
     try {
       const payload = {
-        autoId: selectedNewVehicle.legacyId ?? selectedNewVehicle.id,
+        autoId: String(selectedNewVehicle.legacyId ?? selectedNewVehicle.id),
         nombreAuto: selectedNewVehicle.name,
-        clienteId: 'manual-admin',
-        nombre: newReserva.nombre.trim(),
-        apellido: newReserva.apellido.trim(),
-        email: newReserva.email.trim(),
-        telefono: newReserva.telefono.trim(),
-        fechaInicio: newReserva.fechaInicio,
-        fechaFin: newReserva.fechaFin,
+        vehicleType: selectedNewVehicle.type,
+        autoYear: String(selectedNewVehicle.year),
+        autoColor: selectedNewVehicle.color,
+        firstName: newSolicitud.firstName.trim(),
+        lastName: newSolicitud.lastName.trim(),
+        email: newSolicitud.email.trim(),
+        phone: newSolicitud.phone.trim(),
+        pickupDate: newSolicitud.pickupDate,
+        pickupTime: '',
+        returnDate: newSolicitud.returnDate,
+        returnTime: '',
         dias: manualDays,
         total: manualTotal,
-        estado: newReserva.estado,
+        status: newSolicitud.status,
         metodoRegistro: 'Manual (Admin)',
-        notasAdmin: newReserva.notasAdmin.trim(),
-        fechaCreacion: new Date(),
+        notasAdmin: newSolicitud.notasAdmin.trim(),
+        createdAt: new Date().toISOString(),
       };
-      await addDoc(collection(db, 'reservas'), payload);
+      await addDoc(collection(db, 'rentals'), payload);
       setCreateOpen(false);
-      setNewReserva({
+      setNewSolicitud({
         vehicleId: '',
-        nombre: '',
-        apellido: '',
+        firstName: '',
+        lastName: '',
         email: '',
-        telefono: '',
-        fechaInicio: '',
-        fechaFin: '',
-        estado: 'Aprobada',
+        phone: '',
+        pickupDate: '',
+        returnDate: '',
+        status: 'Aprobada',
         notasAdmin: '',
       });
       await loadData();
-      showToast('success', 'Reservación manual creada correctamente.');
+      showToast('success', 'Solicitud creada correctamente.');
     } catch (error) {
-      console.error('Error creando reservación:', error);
-      showToast('error', 'No se pudo crear la reservación en la base de datos.');
+      console.error('Error creando solicitud:', error);
+      showToast('error', 'No se pudo crear la solicitud en la base de datos.');
     } finally {
       setCreating(false);
     }
   };
 
   const q = search.trim().toLowerCase();
-
-  const filteredReservas = reservations.filter((r) => {
-    const matchesSearch =
-      !q ||
-      `${r.nombre} ${r.apellido}`.toLowerCase().includes(q) ||
-      r.email.toLowerCase().includes(q) ||
-      r.telefono.toLowerCase().includes(q) ||
-      r.nombreAuto.toLowerCase().includes(q);
-    const matchesStatus =
-      statusFilter === 'Todas' || r.estado.toLowerCase() === statusFilter.toLowerCase();
-    return matchesSearch && matchesStatus;
-  });
-
-  const filteredRentals = rentals.filter((r) => {
+  const filteredSolicitudes = solicitudes.filter((r) => {
     const matchesSearch =
       !q ||
       `${r.firstName} ${r.lastName}`.toLowerCase().includes(q) ||
       r.email.toLowerCase().includes(q) ||
       r.phone.toLowerCase().includes(q) ||
+      (r.nombreAuto || '').toLowerCase().includes(q) ||
       (r.vehicleType || '').toLowerCase().includes(q);
     const matchesStatus =
       statusFilter === 'Todas' || r.status.toLowerCase() === statusFilter.toLowerCase();
     return matchesSearch && matchesStatus;
   });
 
-  const sortedReservas = (() => {
-    if (!reservaSort) return filteredReservas;
-    const { key, direction } = reservaSort;
+  const sortedSolicitudes = (() => {
+    if (!sortConfig) return filteredSolicitudes;
+    const { key, direction } = sortConfig;
     const dir = direction === 'asc' ? 1 : -1;
-    return [...filteredReservas].sort((a, b) => {
-      if (key === 'total') return (a.total - b.total) * dir;
-      const getVal = (r: FleetReservation) => {
-        switch (key) {
-          case 'nombreAuto':
-            return r.nombreAuto;
-          case 'cliente':
-            return `${r.nombre} ${r.apellido}`.trim();
-          case 'email':
-            return r.email;
-          case 'telefono':
-            return r.telefono;
-          case 'fechaInicio':
-            return r.fechaInicio;
-          case 'fechaFin':
-            return r.fechaFin;
-          case 'estado':
-            return r.estado;
-        }
-      };
-      return getVal(a).localeCompare(getVal(b), 'es', { sensitivity: 'base' }) * dir;
-    });
-  })();
-
-  const sortedRentals = (() => {
-    if (!rentalSort) return filteredRentals;
-    const { key, direction } = rentalSort;
-    const dir = direction === 'asc' ? 1 : -1;
-    return [...filteredRentals].sort((a, b) => {
+    return [...filteredSolicitudes].sort((a, b) => {
+      if (key === 'total') return ((a.total || 0) - (b.total || 0)) * dir;
       const getVal = (r: RentalRequest) => {
         switch (key) {
-          case 'solicitante':
+          case 'vehiculo':
+            return r.nombreAuto || r.vehicleType || '';
+          case 'cliente':
             return `${r.firstName} ${r.lastName}`.trim();
           case 'email':
             return r.email;
           case 'phone':
             return r.phone;
-          case 'vehicleType':
-            return r.vehicleType || '';
           case 'pickupDate':
             return `${r.pickupDate || ''} ${r.pickupTime || ''}`.trim();
           case 'returnDate':
@@ -499,63 +375,8 @@ export default function AdminReservasPage() {
         </div>
       )}
 
-      {/* Tabs + Action */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="inline-flex bg-white p-1.5 rounded-2xl border border-gray-100 shadow-sm w-fit">
-          <button
-            onClick={() => setActiveTab('reservas')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-2 ${
-              activeTab === 'reservas'
-                ? 'bg-[#003853] text-white shadow-sm'
-                : 'text-gray-500 hover:text-[#003853]'
-            }`}
-          >
-            <Car className="w-3.5 h-3.5" />
-            Reservas de Flota
-            <span
-              className={`px-2 py-0.5 rounded-full text-[10px] ${
-                activeTab === 'reservas' ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-600'
-              }`}
-            >
-              {reservations.length}
-            </span>
-          </button>
-          <button
-            onClick={() => setActiveTab('rentals')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-2 ${
-              activeTab === 'rentals'
-                ? 'bg-[#003853] text-white shadow-sm'
-                : 'text-gray-500 hover:text-[#003853]'
-            }`}
-          >
-            <FileText className="w-3.5 h-3.5" />
-            Solicitudes (/rentar-auto)
-            <span
-              className={`px-2 py-0.5 rounded-full text-[10px] ${
-                activeTab === 'rentals' ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-600'
-              }`}
-            >
-              {rentals.length}
-            </span>
-          </button>
-        </div>
-
-        <button
-          onClick={() => {
-            if (!newReserva.vehicleId && vehicles.length > 0) {
-              setNewReserva((prev) => ({ ...prev, vehicleId: vehicles[0].id }));
-            }
-            setCreateOpen(true);
-          }}
-          className="inline-flex items-center justify-center gap-2 bg-[#db5576] hover:bg-[#c24a68] text-white px-5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider shadow-sm transition-colors cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          Nueva Reservación
-        </button>
-      </div>
-
-      {/* Filters */}
-      <div className="bg-white rounded-2xl p-3.5 border border-gray-100 shadow-sm flex flex-col md:flex-row gap-3 md:items-center justify-between">
+      {/* Toolbar */}
+      <div className="bg-white rounded-2xl p-3.5 border border-gray-100 shadow-sm flex flex-col lg:flex-row gap-3 lg:items-center justify-between">
         <div className="flex flex-col sm:flex-row gap-3 flex-1">
           <div className="relative flex-1 max-w-md">
             <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -582,25 +403,39 @@ export default function AdminReservasPage() {
           </select>
         </div>
 
-        <button
-          onClick={handleReload}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#003853] text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          Actualizar
-        </button>
+        <div className="flex items-center gap-2.5">
+          <button
+            onClick={handleReload}
+            className="p-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#003853] transition-colors cursor-pointer"
+            title="Actualizar solicitudes"
+          >
+            <RefreshCw className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => {
+              if (!newSolicitud.vehicleId && vehicles.length > 0) {
+                setNewSolicitud((prev) => ({ ...prev, vehicleId: vehicles[0].id }));
+              }
+              setCreateOpen(true);
+            }}
+            className="inline-flex items-center justify-center gap-2 bg-[#db5576] hover:bg-[#c24a68] text-white px-5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider shadow-sm transition-colors cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Nueva Solicitud
+          </button>
+        </div>
       </div>
 
-      {/* Table Content */}
+      {/* Unified Solicitudes Table */}
       {loading ? (
         <div className="flex justify-center py-20">
           <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#db5576]" />
         </div>
-      ) : activeTab === 'reservas' ? (
+      ) : (
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-          {filteredReservas.length === 0 ? (
+          {sortedSolicitudes.length === 0 ? (
             <div className="p-12 text-center text-gray-400 text-sm">
-              No se encontraron reservaciones con los criterios seleccionados.
+              No se encontraron solicitudes con los criterios seleccionados.
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -609,187 +444,61 @@ export default function AdminReservasPage() {
                   <tr className="bg-gray-50/80 border-b border-gray-100 text-xs font-bold uppercase tracking-wider text-gray-500">
                     <SortableHeader
                       label="Vehículo"
-                      sortKey="nombreAuto"
-                      sortConfig={reservaSort}
-                      onSort={(key) => setReservaSort((prev) => toggleSort(prev, key))}
+                      sortKey="vehiculo"
+                      sortConfig={sortConfig}
+                      onSort={(key) => setSortConfig((prev) => toggleSort(prev, key))}
                     />
                     <SortableHeader
                       label="Cliente"
                       sortKey="cliente"
-                      sortConfig={reservaSort}
-                      onSort={(key) => setReservaSort((prev) => toggleSort(prev, key))}
+                      sortConfig={sortConfig}
+                      onSort={(key) => setSortConfig((prev) => toggleSort(prev, key))}
                     />
                     <SortableHeader
                       label="Correo"
                       sortKey="email"
-                      sortConfig={reservaSort}
-                      onSort={(key) => setReservaSort((prev) => toggleSort(prev, key))}
-                    />
-                    <SortableHeader
-                      label="Teléfono"
-                      sortKey="telefono"
-                      sortConfig={reservaSort}
-                      onSort={(key) => setReservaSort((prev) => toggleSort(prev, key))}
-                    />
-                    <SortableHeader
-                      label="Fecha Recogida"
-                      sortKey="fechaInicio"
-                      sortConfig={reservaSort}
-                      onSort={(key) => setReservaSort((prev) => toggleSort(prev, key))}
-                    />
-                    <SortableHeader
-                      label="Fecha Entrega"
-                      sortKey="fechaFin"
-                      sortConfig={reservaSort}
-                      onSort={(key) => setReservaSort((prev) => toggleSort(prev, key))}
-                    />
-                    <SortableHeader
-                      label="Total"
-                      sortKey="total"
-                      sortConfig={reservaSort}
-                      onSort={(key) => setReservaSort((prev) => toggleSort(prev, key))}
-                    />
-                    <SortableHeader
-                      label="Estado"
-                      sortKey="estado"
-                      sortConfig={reservaSort}
-                      onSort={(key) => setReservaSort((prev) => toggleSort(prev, key))}
-                    />
-                    <th className="py-3 px-4 font-bold text-right">Acciones</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100 text-xs font-normal text-gray-700">
-                  {sortedReservas.map((r) => (
-                    <tr key={r.id} className="hover:bg-gray-50/60 transition-colors">
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <p className="uppercase">{r.nombreAuto}</p>
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <p>{`${r.nombre} ${r.apellido}`.trim() || 'Sin nombre'}</p>
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <p>{r.email || '—'}</p>
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <p>{r.telefono || '—'}</p>
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <p>{r.fechaInicio || '—'}</p>
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <p>{r.fechaFin || '—'}</p>
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        {formatCurrency(r.total)}
-                      </td>
-                      <td className="py-3 px-4">
-                        <select
-                          value={r.estado}
-                          onChange={(e) => handleUpdateReservaStatus(r.id, e.target.value)}
-                          className={`px-2.5 py-1 rounded-full text-xs font-normal border outline-none cursor-pointer ${getStatusBadgeClasses(
-                            r.estado
-                          )}`}
-                        >
-                          {RESERVATION_STATUSES.map((st) => (
-                            <option key={st} value={st} className="bg-white text-gray-800">
-                              {st}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            onClick={() => {
-                              setSelectedReserva(r);
-                              setAdminNotesDraft(r.notasAdmin || '');
-                            }}
-                            className="p-2 rounded-lg text-[#003853] hover:bg-gray-100 transition-colors cursor-pointer"
-                            title="Ver detalles"
-                          >
-                            <Eye className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() =>
-                              setDeleteTarget({
-                                collectionName: 'reservas',
-                                id: r.id,
-                                label: `${r.nombreAuto} (${r.nombre} ${r.apellido})`,
-                              })
-                            }
-                            className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                            title="Eliminar"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      ) : (
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-          {filteredRentals.length === 0 ? (
-            <div className="p-12 text-center text-gray-400 text-sm">
-              No se encontraron solicitudes de renta en la colección &quot;rentals&quot;.
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-gray-50/80 border-b border-gray-100 text-xs font-bold uppercase tracking-wider text-gray-500">
-                    <SortableHeader
-                      label="Solicitante"
-                      sortKey="solicitante"
-                      sortConfig={rentalSort}
-                      onSort={(key) => setRentalSort((prev) => toggleSort(prev, key))}
-                    />
-                    <SortableHeader
-                      label="Correo"
-                      sortKey="email"
-                      sortConfig={rentalSort}
-                      onSort={(key) => setRentalSort((prev) => toggleSort(prev, key))}
+                      sortConfig={sortConfig}
+                      onSort={(key) => setSortConfig((prev) => toggleSort(prev, key))}
                     />
                     <SortableHeader
                       label="Teléfono"
                       sortKey="phone"
-                      sortConfig={rentalSort}
-                      onSort={(key) => setRentalSort((prev) => toggleSort(prev, key))}
-                    />
-                    <SortableHeader
-                      label="Tipo de Vehículo"
-                      sortKey="vehicleType"
-                      sortConfig={rentalSort}
-                      onSort={(key) => setRentalSort((prev) => toggleSort(prev, key))}
+                      sortConfig={sortConfig}
+                      onSort={(key) => setSortConfig((prev) => toggleSort(prev, key))}
                     />
                     <SortableHeader
                       label="Fecha Recogida"
                       sortKey="pickupDate"
-                      sortConfig={rentalSort}
-                      onSort={(key) => setRentalSort((prev) => toggleSort(prev, key))}
+                      sortConfig={sortConfig}
+                      onSort={(key) => setSortConfig((prev) => toggleSort(prev, key))}
                     />
                     <SortableHeader
                       label="Fecha Entrega"
                       sortKey="returnDate"
-                      sortConfig={rentalSort}
-                      onSort={(key) => setRentalSort((prev) => toggleSort(prev, key))}
+                      sortConfig={sortConfig}
+                      onSort={(key) => setSortConfig((prev) => toggleSort(prev, key))}
+                    />
+                    <SortableHeader
+                      label="Total"
+                      sortKey="total"
+                      sortConfig={sortConfig}
+                      onSort={(key) => setSortConfig((prev) => toggleSort(prev, key))}
                     />
                     <SortableHeader
                       label="Estado"
                       sortKey="status"
-                      sortConfig={rentalSort}
-                      onSort={(key) => setRentalSort((prev) => toggleSort(prev, key))}
+                      sortConfig={sortConfig}
+                      onSort={(key) => setSortConfig((prev) => toggleSort(prev, key))}
                     />
                     <th className="py-3 px-4 font-bold text-right">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 text-xs font-normal text-gray-700">
-                  {sortedRentals.map((req) => (
+                  {sortedSolicitudes.map((req) => (
                     <tr key={req.id} className="hover:bg-gray-50/60 transition-colors">
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <p className="uppercase">{req.nombreAuto || req.vehicleType}</p>
+                      </td>
                       <td className="py-3 px-4 whitespace-nowrap">
                         <p>{`${req.firstName} ${req.lastName}`.trim() || 'Sin nombre'}</p>
                       </td>
@@ -800,18 +509,18 @@ export default function AdminReservasPage() {
                         <p>{req.phone || '—'}</p>
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <p className="uppercase">{req.vehicleType}</p>
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
                         <p>{[req.pickupDate, req.pickupTime].filter(Boolean).join(' ') || '—'}</p>
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
                         <p>{[req.returnDate, req.returnTime].filter(Boolean).join(' ') || '—'}</p>
                       </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        {req.total ? formatCurrency(req.total) : '—'}
+                      </td>
                       <td className="py-3 px-4">
                         <select
                           value={req.status}
-                          onChange={(e) => handleUpdateRentalStatus(req.id, e.target.value)}
+                          onChange={(e) => handleUpdateStatus(req.id, e.target.value)}
                           className={`px-2.5 py-1 rounded-full text-xs font-normal border outline-none cursor-pointer ${getStatusBadgeClasses(
                             req.status
                           )}`}
@@ -838,9 +547,8 @@ export default function AdminReservasPage() {
                           <button
                             onClick={() =>
                               setDeleteTarget({
-                                collectionName: 'rentals',
                                 id: req.id,
-                                label: `${req.firstName} ${req.lastName}`,
+                                label: `${req.nombreAuto || req.vehicleType} (${req.firstName} ${req.lastName})`,
                               })
                             }
                             className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
@@ -859,136 +567,17 @@ export default function AdminReservasPage() {
         </div>
       )}
 
-      {/* Fleet Reservation Detail Modal */}
-      {selectedReserva && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-xl w-full overflow-hidden my-8">
-            <div className="bg-[#003853] px-6 py-5 text-white flex items-center justify-between">
-              <div>
-                <p className="text-[10px] font-black uppercase tracking-widest text-[#db5576]">
-                  Detalle de Reservación
-                </p>
-                <h3 className="text-lg font-bold uppercase mt-0.5">{selectedReserva.nombreAuto}</h3>
-              </div>
-              <button
-                onClick={() => setSelectedReserva(null)}
-                className="p-1.5 rounded-lg hover:bg-white/10 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-6 space-y-5">
-              <div className="grid grid-cols-2 gap-4 bg-gray-50 p-4 rounded-2xl border border-gray-100 text-xs">
-                <div>
-                  <span className="text-gray-400 uppercase font-bold block text-[10px]">Cliente</span>
-                  <span className="font-bold text-[#003853] text-sm">
-                    {`${selectedReserva.nombre} ${selectedReserva.apellido}`.trim() || '—'}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-gray-400 uppercase font-bold block text-[10px]">Total Estimado</span>
-                  <span className="font-black text-[#db5576] text-base">
-                    {formatCurrency(selectedReserva.total)}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-gray-400 uppercase font-bold block text-[10px]">Correo</span>
-                  <a
-                    href={`mailto:${selectedReserva.email}`}
-                    className="font-semibold text-[#4882a1] hover:underline inline-flex items-center gap-1 break-all"
-                  >
-                    <Mail className="w-3.5 h-3.5 shrink-0" />
-                    {selectedReserva.email || '—'}
-                  </a>
-                </div>
-                <div>
-                  <span className="text-gray-400 uppercase font-bold block text-[10px]">Teléfono</span>
-                  <a
-                    href={`tel:${selectedReserva.telefono}`}
-                    className="font-semibold text-[#003853] hover:underline inline-flex items-center gap-1"
-                  >
-                    <Phone className="w-3.5 h-3.5 shrink-0" />
-                    {selectedReserva.telefono || '—'}
-                  </a>
-                </div>
-                <div>
-                  <span className="text-gray-400 uppercase font-bold block text-[10px]">Periodo</span>
-                  <span className="font-semibold text-gray-700 inline-flex items-center gap-1">
-                    <Calendar className="w-3.5 h-3.5 text-[#4882a1]" />
-                    {selectedReserva.fechaInicio} → {selectedReserva.fechaFin} ({selectedReserva.dias} d)
-                  </span>
-                </div>
-                <div>
-                  <span className="text-gray-400 uppercase font-bold block text-[10px]">Origen</span>
-                  <span className="font-semibold text-gray-700">
-                    {selectedReserva.metodoRegistro || 'Web'}
-                  </span>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-black text-[#003853] uppercase mb-1.5 tracking-wider">
-                  Cambiar Estado
-                </label>
-                <select
-                  value={selectedReserva.estado}
-                  onChange={(e) => handleUpdateReservaStatus(selectedReserva.id, e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-bold text-[#003853] outline-none focus:border-[#db5576]"
-                >
-                  {RESERVATION_STATUSES.map((st) => (
-                    <option key={st} value={st}>
-                      {st}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-black text-[#003853] uppercase mb-1.5 tracking-wider">
-                  Notas internas del administrador
-                </label>
-                <textarea
-                  rows={3}
-                  value={adminNotesDraft}
-                  onChange={(e) => setAdminNotesDraft(e.target.value)}
-                  placeholder="Detalles de entrega, depósito, número de vuelo..."
-                  className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:border-[#db5576]"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-2 border-t border-gray-100">
-                <button
-                  onClick={() => setSelectedReserva(null)}
-                  className="px-4 py-2 rounded-xl text-xs font-bold uppercase text-gray-500 hover:bg-gray-100 cursor-pointer"
-                >
-                  Cerrar
-                </button>
-                <button
-                  onClick={() => handleSaveNotes('reservas', selectedReserva.id)}
-                  disabled={savingNotes}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#003853] hover:bg-[#002a3f] text-white text-xs font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  {savingNotes ? 'Guardando...' : 'Guardar Notas'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Full Rental Request Detail Modal */}
+      {/* Detail Modal */}
       {selectedRental && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full overflow-hidden my-8">
             <div className="bg-[#003853] px-6 py-5 text-white flex items-center justify-between">
               <div>
                 <p className="text-[10px] font-black uppercase tracking-widest text-[#db5576]">
-                  Solicitud de Renta Completa
+                  Detalle de Solicitud
                 </p>
                 <h3 className="text-lg font-bold mt-0.5">
-                  {selectedRental.firstName} {selectedRental.lastName}
+                  {`${selectedRental.firstName} ${selectedRental.lastName}`.trim() || 'Cliente'}
                 </h3>
               </div>
               <button
@@ -1002,44 +591,119 @@ export default function AdminReservasPage() {
             <div className="p-6 space-y-5 max-h-[80vh] overflow-y-auto">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-gray-50 p-4 rounded-2xl border border-gray-100 text-xs">
                 <div>
-                  <span className="text-gray-400 uppercase font-bold block text-[10px]">Correo / Teléfono</span>
-                  <span className="font-semibold text-[#003853] block">{selectedRental.email}</span>
-                  <span className="text-[#4882a1] font-medium">{selectedRental.phone}</span>
+                  <span className="text-gray-400 uppercase font-bold block text-[10px]">
+                    Correo / Teléfono
+                  </span>
+                  <a
+                    href={`mailto:${selectedRental.email}`}
+                    className="font-semibold text-[#003853] hover:underline flex items-center gap-1 break-all"
+                  >
+                    <Mail className="w-3.5 h-3.5 shrink-0 text-[#4882a1]" />
+                    {selectedRental.email || '—'}
+                  </a>
+                  <a
+                    href={`tel:${selectedRental.phone}`}
+                    className="text-[#4882a1] font-medium hover:underline flex items-center gap-1 mt-0.5"
+                  >
+                    <Phone className="w-3.5 h-3.5 shrink-0" />
+                    {selectedRental.phone || '—'}
+                  </a>
                 </div>
+
                 <div>
-                  <span className="text-gray-400 uppercase font-bold block text-[10px]">Vehículo Solicitado</span>
-                  <span className="font-bold text-[#003853] uppercase">{selectedRental.vehicleType}</span>
+                  <span className="text-gray-400 uppercase font-bold block text-[10px]">
+                    Vehículo Solicitado
+                  </span>
+                  <span className="font-bold text-[#003853] uppercase block">
+                    {selectedRental.nombreAuto || selectedRental.vehicleType}
+                  </span>
+                  {selectedRental.nombreAuto &&
+                    selectedRental.vehicleType &&
+                    selectedRental.nombreAuto !== selectedRental.vehicleType && (
+                      <span className="text-gray-500 block">{selectedRental.vehicleType}</span>
+                    )}
+                  {selectedRental.total ? (
+                    <span className="font-black text-[#db5576] block mt-0.5">
+                      Total: {formatCurrency(selectedRental.total)}
+                      {selectedRental.dias ? ` (${selectedRental.dias} d)` : ''}
+                    </span>
+                  ) : null}
                 </div>
+
                 <div>
-                  <span className="text-gray-400 uppercase font-bold block text-[10px]">Recogida</span>
-                  <span className="font-semibold text-gray-700">
-                    {selectedRental.pickupDate} {selectedRental.pickupTime}
+                  <span className="text-gray-400 uppercase font-bold block text-[10px]">
+                    Fecha Recogida
+                  </span>
+                  <span className="font-semibold text-gray-700 inline-flex items-center gap-1">
+                    <Calendar className="w-3.5 h-3.5 text-[#4882a1]" />
+                    {[selectedRental.pickupDate, selectedRental.pickupTime]
+                      .filter(Boolean)
+                      .join(' ') || '—'}
                   </span>
                 </div>
+
                 <div>
-                  <span className="text-gray-400 uppercase font-bold block text-[10px]">Entrega</span>
-                  <span className="font-semibold text-gray-700">
-                    {selectedRental.returnDate} {selectedRental.returnTime}
+                  <span className="text-gray-400 uppercase font-bold block text-[10px]">
+                    Fecha Entrega
+                  </span>
+                  <span className="font-semibold text-gray-700 inline-flex items-center gap-1">
+                    <Calendar className="w-3.5 h-3.5 text-[#4882a1]" />
+                    {[selectedRental.returnDate, selectedRental.returnTime]
+                      .filter(Boolean)
+                      .join(' ') || '—'}
                   </span>
                 </div>
-                <div>
-                  <span className="text-gray-400 uppercase font-bold block text-[10px]">Identidad / Licencia</span>
-                  <span className="font-semibold text-gray-700 block">
-                    ID: {selectedRental.idNumber || '—'}
-                  </span>
-                  <span className="text-gray-500">
-                    Lic: {selectedRental.licenseNumber || '—'} (Vence: {selectedRental.licenseExpiry || '—'})
-                  </span>
-                </div>
-                <div>
-                  <span className="text-gray-400 uppercase font-bold block text-[10px]">Trabajo / Dirección</span>
-                  <span className="font-semibold text-gray-700 block">
-                    {selectedRental.workCompany || '—'} {selectedRental.workPosition ? `(${selectedRental.workPosition})` : ''}
-                  </span>
-                  <span className="text-gray-500">
-                    {[selectedRental.city, selectedRental.country].filter(Boolean).join(', ') || '—'}
-                  </span>
-                </div>
+
+                {(selectedRental.idNumber || selectedRental.licenseNumber) && (
+                  <div>
+                    <span className="text-gray-400 uppercase font-bold block text-[10px]">
+                      Identidad / Licencia
+                    </span>
+                    <span className="font-semibold text-gray-700 block">
+                      ID: {selectedRental.idNumber || '—'}
+                    </span>
+                    <span className="text-gray-500">
+                      Lic: {selectedRental.licenseNumber || '—'}
+                      {selectedRental.licenseExpiry
+                        ? ` (Vence: ${selectedRental.licenseExpiry})`
+                        : ''}
+                    </span>
+                  </div>
+                )}
+
+                {(selectedRental.workCompany || selectedRental.city || selectedRental.country) && (
+                  <div>
+                    <span className="text-gray-400 uppercase font-bold block text-[10px]">
+                      Trabajo / Ubicación
+                    </span>
+                    <span className="font-semibold text-gray-700 block">
+                      {selectedRental.workCompany || '—'}{' '}
+                      {selectedRental.workPosition ? `(${selectedRental.workPosition})` : ''}
+                    </span>
+                    <span className="text-gray-500">
+                      {[selectedRental.city, selectedRental.country].filter(Boolean).join(', ') ||
+                        '—'}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Status selector */}
+              <div>
+                <label className="block text-[10px] font-black text-[#003853] uppercase mb-1.5 tracking-wider">
+                  Cambiar Estado
+                </label>
+                <select
+                  value={selectedRental.status}
+                  onChange={(e) => handleUpdateStatus(selectedRental.id, e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-bold text-[#003853] outline-none focus:border-[#db5576]"
+                >
+                  {RESERVATION_STATUSES.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               {/* Document Images if stored */}
@@ -1086,6 +750,7 @@ export default function AdminReservasPage() {
                   rows={2}
                   value={adminNotesDraft}
                   onChange={(e) => setAdminNotesDraft(e.target.value)}
+                  placeholder="Detalles de entrega, depósito, número de vuelo..."
                   className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:border-[#db5576]"
                 />
               </div>
@@ -1098,7 +763,7 @@ export default function AdminReservasPage() {
                   Cerrar
                 </button>
                 <button
-                  onClick={() => handleSaveNotes('rentals', selectedRental.id)}
+                  onClick={() => handleSaveNotes(selectedRental.id)}
                   disabled={savingNotes}
                   className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#003853] hover:bg-[#002a3f] text-white text-xs font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50"
                 >
@@ -1111,15 +776,15 @@ export default function AdminReservasPage() {
         </div>
       )}
 
-      {/* Create Manual Reservation Modal */}
+      {/* Create Manual Solicitud Modal */}
       {createOpen && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl shadow-2xl max-w-lg w-full overflow-hidden my-8">
             <div className="bg-[#003853] px-6 py-5 text-white flex items-center justify-between">
               <div>
-                <h3 className="text-lg font-bold uppercase">Nueva Reservación Manual</h3>
+                <h3 className="text-lg font-bold uppercase">Nueva Solicitud Manual</h3>
                 <p className="text-blue-100/80 text-xs">
-                  Para reservas recibidas por WhatsApp, teléfono o en oficina
+                  Para solicitudes recibidas por WhatsApp, teléfono o en oficina
                 </p>
               </div>
               <button
@@ -1130,15 +795,15 @@ export default function AdminReservasPage() {
               </button>
             </div>
 
-            <form onSubmit={handleCreateManualReserva} className="p-6 space-y-4">
+            <form onSubmit={handleCreateManualSolicitud} className="p-6 space-y-4">
               <div>
                 <label className="block text-[10px] font-black text-[#003853] uppercase mb-1 tracking-wider">
                   Vehículo *
                 </label>
                 <select
                   required
-                  value={newReserva.vehicleId}
-                  onChange={(e) => setNewReserva({ ...newReserva, vehicleId: e.target.value })}
+                  value={newSolicitud.vehicleId}
+                  onChange={(e) => setNewSolicitud({ ...newSolicitud, vehicleId: e.target.value })}
                   className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:border-[#db5576]"
                 >
                   <option value="">Selecciona un vehículo...</option>
@@ -1158,8 +823,8 @@ export default function AdminReservasPage() {
                   <input
                     type="text"
                     required
-                    value={newReserva.nombre}
-                    onChange={(e) => setNewReserva({ ...newReserva, nombre: e.target.value })}
+                    value={newSolicitud.firstName}
+                    onChange={(e) => setNewSolicitud({ ...newSolicitud, firstName: e.target.value })}
                     className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:border-[#db5576]"
                   />
                 </div>
@@ -1170,8 +835,8 @@ export default function AdminReservasPage() {
                   <input
                     type="text"
                     required
-                    value={newReserva.apellido}
-                    onChange={(e) => setNewReserva({ ...newReserva, apellido: e.target.value })}
+                    value={newSolicitud.lastName}
+                    onChange={(e) => setNewSolicitud({ ...newSolicitud, lastName: e.target.value })}
                     className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:border-[#db5576]"
                   />
                 </div>
@@ -1185,8 +850,8 @@ export default function AdminReservasPage() {
                   <input
                     type="email"
                     required
-                    value={newReserva.email}
-                    onChange={(e) => setNewReserva({ ...newReserva, email: e.target.value })}
+                    value={newSolicitud.email}
+                    onChange={(e) => setNewSolicitud({ ...newSolicitud, email: e.target.value })}
                     className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:border-[#db5576]"
                   />
                 </div>
@@ -1197,8 +862,8 @@ export default function AdminReservasPage() {
                   <input
                     type="tel"
                     required
-                    value={newReserva.telefono}
-                    onChange={(e) => setNewReserva({ ...newReserva, telefono: e.target.value })}
+                    value={newSolicitud.phone}
+                    onChange={(e) => setNewSolicitud({ ...newSolicitud, phone: e.target.value })}
                     className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:border-[#db5576]"
                   />
                 </div>
@@ -1212,8 +877,10 @@ export default function AdminReservasPage() {
                   <input
                     type="date"
                     required
-                    value={newReserva.fechaInicio}
-                    onChange={(e) => setNewReserva({ ...newReserva, fechaInicio: e.target.value })}
+                    value={newSolicitud.pickupDate}
+                    onChange={(e) =>
+                      setNewSolicitud({ ...newSolicitud, pickupDate: e.target.value })
+                    }
                     className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:border-[#db5576]"
                   />
                 </div>
@@ -1224,9 +891,11 @@ export default function AdminReservasPage() {
                   <input
                     type="date"
                     required
-                    min={newReserva.fechaInicio}
-                    value={newReserva.fechaFin}
-                    onChange={(e) => setNewReserva({ ...newReserva, fechaFin: e.target.value })}
+                    min={newSolicitud.pickupDate}
+                    value={newSolicitud.returnDate}
+                    onChange={(e) =>
+                      setNewSolicitud({ ...newSolicitud, returnDate: e.target.value })
+                    }
                     className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:border-[#db5576]"
                   />
                 </div>
@@ -1237,8 +906,8 @@ export default function AdminReservasPage() {
                   Estado Inicial
                 </label>
                 <select
-                  value={newReserva.estado}
-                  onChange={(e) => setNewReserva({ ...newReserva, estado: e.target.value })}
+                  value={newSolicitud.status}
+                  onChange={(e) => setNewSolicitud({ ...newSolicitud, status: e.target.value })}
                   className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:border-[#db5576]"
                 >
                   {RESERVATION_STATUSES.map((st) => (
@@ -1271,7 +940,7 @@ export default function AdminReservasPage() {
                   disabled={creating || manualDays <= 0}
                   className="px-6 py-2.5 rounded-xl bg-[#db5576] hover:bg-[#c24a68] text-white text-xs font-bold uppercase tracking-wider shadow-md cursor-pointer disabled:opacity-50"
                 >
-                  {creating ? 'Guardando...' : 'Crear Reservación'}
+                  {creating ? 'Guardando...' : 'Crear Solicitud'}
                 </button>
               </div>
             </form>
@@ -1283,9 +952,11 @@ export default function AdminReservasPage() {
       {deleteTarget && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
-            <h3 className="text-lg font-bold text-[#003853]">Eliminar registro</h3>
+            <h3 className="text-lg font-bold text-[#003853]">Eliminar solicitud</h3>
             <p className="text-sm text-gray-600">
-              ¿Deseas eliminar permanentemente <span className="font-bold text-[#003853]">{deleteTarget.label}</span>? Esta acción no se puede deshacer.
+              ¿Deseas eliminar permanentemente{' '}
+              <span className="font-bold text-[#003853]">{deleteTarget.label}</span>? Esta acción
+              no se puede deshacer.
             </p>
             <div className="flex items-center justify-end gap-3 pt-2">
               <button

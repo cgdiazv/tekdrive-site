@@ -21,7 +21,6 @@ import {
   AlertTriangle,
   Plus,
   RefreshCw,
-  FileText,
 } from 'lucide-react';
 
 interface RecentReservation {
@@ -45,17 +44,14 @@ export default function AdminDashboardPage() {
 
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [vehiclesFromFirestore, setVehiclesFromFirestore] = useState(false);
-  const [reservations, setReservations] = useState<RecentReservation[]>([]);
-  const [rentalsCount, setRentalsCount] = useState(0);
-  const [pendingRentalsCount, setPendingRentalsCount] = useState(0);
+  const [solicitudes, setSolicitudes] = useState<RecentReservation[]>([]);
   const [usersCount, setUsersCount] = useState(0);
 
   const loadDashboard = useCallback(async () => {
     const loadWarnings: string[] = [];
 
-    const [vehiclesRes, reservasRes, rentalsRes, usuariosRes] = await Promise.allSettled([
+    const [vehiclesRes, rentalsRes, usuariosRes] = await Promise.allSettled([
       fetchVehicles(),
-      getDocs(collection(db, 'reservas')),
       getDocs(collection(db, 'rentals')),
       getDocs(collection(db, 'usuarios')),
     ]);
@@ -65,21 +61,22 @@ export default function AdminDashboardPage() {
       setVehiclesFromFirestore(vehiclesRes.value.fromFirestore);
     }
 
-    if (reservasRes.status === 'fulfilled') {
-      const list = reservasRes.value.docs.map((d) => {
+    if (rentalsRes.status === 'fulfilled') {
+      const list = rentalsRes.value.docs.map((d) => {
         const data = d.data();
+        const rawStatus = String(data.status || 'Pendiente');
         return {
           id: d.id,
-          nombreAuto: String(data.nombreAuto || 'Vehículo'),
-          nombre: String(data.nombre || ''),
-          apellido: String(data.apellido || ''),
+          nombreAuto: String(data.nombreAuto || data.vehicleType || 'Vehículo'),
+          nombre: String(data.firstName || ''),
+          apellido: String(data.lastName || ''),
           email: String(data.email || ''),
-          fechaInicio: String(data.fechaInicio || '—'),
-          fechaFin: String(data.fechaFin || '—'),
+          fechaInicio: String(data.pickupDate || '—'),
+          fechaFin: String(data.returnDate || '—'),
           dias: Number(data.dias || 0),
           total: Number(data.total || 0),
-          estado: String(data.estado || 'Pendiente'),
-          fechaCreacion: data.fechaCreacion,
+          estado: rawStatus.toLowerCase() === 'confirmada' ? 'Aprobada' : rawStatus,
+          fechaCreacion: data.createdAt,
         };
       });
 
@@ -88,17 +85,7 @@ export default function AdminDashboardPage() {
         const dB = parseFirestoreDate(b.fechaCreacion)?.getTime() || 0;
         return dB - dA;
       });
-      setReservations(list);
-    } else {
-      loadWarnings.push('No se pudo leer la colección "reservas" desde la base de datos.');
-    }
-
-    if (rentalsRes.status === 'fulfilled') {
-      const docs = rentalsRes.value.docs;
-      setRentalsCount(docs.length);
-      setPendingRentalsCount(
-        docs.filter((d) => String(d.data().status || 'Pendiente').toLowerCase() === 'pendiente').length
-      );
+      setSolicitudes(list);
     } else {
       loadWarnings.push('No se pudo leer la colección "rentals" desde la base de datos.');
     }
@@ -134,10 +121,10 @@ export default function AdminDashboardPage() {
   };
 
   const availableVehicles = vehicles.filter((v) => v.available).length;
-  const pendingReservations = reservations.filter(
+  const pendingSolicitudes = solicitudes.filter(
     (r) => r.estado.toLowerCase() === 'pendiente'
   ).length;
-  const estimatedRevenue = reservations
+  const estimatedRevenue = solicitudes
     .filter((r) =>
       ['aprobada', 'confirmada', 'en curso', 'completada'].includes(r.estado.toLowerCase())
     )
@@ -234,14 +221,14 @@ export default function AdminDashboardPage() {
               <CalendarCheck className="w-5 h-5" />
             </div>
             <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-50 text-amber-700">
-              {pendingReservations + pendingRentalsCount} pendientes
+              {pendingSolicitudes} pendientes
             </span>
           </div>
           <p className="text-3xl font-black text-[#003853]">
-            {reservations.length + rentalsCount}
+            {solicitudes.length}
           </p>
           <p className="text-xs font-bold uppercase tracking-wider text-gray-400 mt-1 flex items-center justify-between">
-            Reservas y Solicitudes
+            Solicitudes de Renta
             <ArrowRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity text-[#db5576]" />
           </p>
         </Link>
@@ -290,10 +277,10 @@ export default function AdminDashboardPage() {
           <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
             <div>
               <h3 className="text-sm font-black uppercase tracking-wider text-[#003853]">
-                Reservaciones Recientes
+                Solicitudes Recientes
               </h3>
               <p className="text-xs text-gray-400 mt-0.5">
-                Últimas reservas registradas desde el catálogo de autos
+                Últimas solicitudes de renta registradas
               </p>
             </div>
             <Link
@@ -304,13 +291,13 @@ export default function AdminDashboardPage() {
             </Link>
           </div>
 
-          {reservations.length === 0 ? (
+          {solicitudes.length === 0 ? (
             <div className="p-10 text-center text-gray-400 text-sm">
-              Aún no hay reservaciones registradas en la base de datos.
+              Aún no hay solicitudes registradas en la base de datos.
             </div>
           ) : (
             <div className="divide-y divide-gray-100">
-              {reservations.slice(0, 6).map((res) => (
+              {solicitudes.slice(0, 6).map((res) => (
                 <div
                   key={res.id}
                   className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-gray-50/60 transition-colors"
@@ -324,7 +311,8 @@ export default function AdminDashboardPage() {
                     </p>
                     <p className="text-[11px] text-gray-400 flex items-center gap-1.5 mt-1">
                       <Clock className="w-3 h-3" />
-                      {res.fechaInicio} → {res.fechaFin} ({res.dias} días) • Creada{' '}
+                      {res.fechaInicio} → {res.fechaFin}
+                      {res.dias > 0 ? ` (${res.dias} días)` : ''} • Creada{' '}
                       {formatDateShort(res.fechaCreacion)}
                     </p>
                   </div>
@@ -337,7 +325,7 @@ export default function AdminDashboardPage() {
                       {res.estado}
                     </span>
                     <span className="text-sm font-black text-[#003853]">
-                      {formatCurrency(res.total)}
+                      {res.total > 0 ? formatCurrency(res.total) : 'Por cotizar'}
                     </span>
                   </div>
                 </div>
@@ -380,19 +368,6 @@ export default function AdminDashboardPage() {
                 </Link>
               )}
             </div>
-
-            <div className="p-4 rounded-xl bg-blue-50/50 border border-blue-100 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <FileText className="w-5 h-5 text-[#4882a1]" />
-                <div>
-                  <p className="text-xs font-bold text-[#003853]">Solicitudes de Renta</p>
-                  <p className="text-[11px] text-gray-500">
-                    Formulario completo (/rentar-auto)
-                  </p>
-                </div>
-              </div>
-              <span className="text-lg font-black text-[#003853]">{rentalsCount}</span>
-            </div>
           </div>
 
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 space-y-2.5">
@@ -410,7 +385,7 @@ export default function AdminDashboardPage() {
               href="/admin/reservas"
               className="flex items-center justify-between p-3 rounded-xl hover:bg-gray-50 border border-gray-100 transition-colors"
             >
-              <span className="text-xs font-bold text-[#003853]">Aprobar reservaciones pendientes</span>
+              <span className="text-xs font-bold text-[#003853]">Aprobar solicitudes pendientes</span>
               <ArrowRight className="w-4 h-4 text-[#db5576]" />
             </Link>
             <Link

@@ -23,7 +23,7 @@ import {
 const NAV_ITEMS = [
   { label: 'Resumen', href: '/admin', icon: LayoutDashboard },
   { label: 'Vehículos', href: '/admin/vehiculos', icon: Car },
-  { label: 'Reservaciones', href: '/admin/reservas', icon: CalendarCheck },
+  { label: 'Solicitudes', href: '/admin/reservas', icon: CalendarCheck },
   { label: 'Usuarios', href: '/admin/usuarios', icon: Users },
 ];
 

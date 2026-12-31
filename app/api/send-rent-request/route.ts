@@ -39,7 +39,7 @@ export async function POST(request: Request) {
       from: 'Tekdrive Web <notifications@indevasa.com>',
       to: ['miranda.roger@gmail.com'],
       replyTo: body.email,
-      subject: `Nueva Solicitud de Renta - ${body.firstName} ${body.lastName} (${body.vehicleType || 'Vehículo'})`,
+      subject: `Nueva Solicitud de Renta - ${body.firstName} ${body.lastName} (${body.nombreAuto || body.vehicleType || 'Vehículo'})`,
       headers: {
         'X-Entity-Ref-ID': requestRefId,
       },

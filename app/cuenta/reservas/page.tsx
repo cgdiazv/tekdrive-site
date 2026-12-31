@@ -2,16 +2,15 @@
 
 import { useState, useEffect } from 'react';
 import { db } from '@/lib/firebase';
-import { collection, query, where, getDocs, orderBy } from 'firebase/firestore';
+import { collection, query, where, getDocs } from 'firebase/firestore';
 import { useAuth } from '@/context/AuthContext';
+import { parseFirestoreDate } from '@/lib/admin';
 import { 
   Car, 
   Calendar, 
   Clock, 
   ChevronLeft, 
-  AlertCircle, 
-  ExternalLink,
-  MapPin
+  AlertCircle
 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -24,6 +23,7 @@ interface Reserva {
   total: number;
   estado: string;
   dias: number;
+  fechaCreacion?: unknown;
 }
 
 export default function MisReservasPage() {
@@ -40,36 +40,71 @@ export default function MisReservasPage() {
 
       try {
         setLoading(true);
-        // Consultamos la colección 'reservas' filtrando por el UID del usuario logueado
-        const qUid = query(collection(db, 'reservas'), where('clienteId', '==', user.uid));
-        
-        // También consultamos por email por si hizo reservas como "invitado" antes de registrarse
-        const fetchPromises = [getDocs(qUid)];
+        // Consultamos tanto 'reservas' como 'rentals' filtrando por UID y email
+        const queries = [
+          getDocs(query(collection(db, 'reservas'), where('clienteId', '==', user.uid))),
+          getDocs(query(collection(db, 'rentals'), where('userId', '==', user.uid))),
+        ];
         if (user.email) {
-          const qEmail = query(collection(db, 'reservas'), where('email', '==', user.email));
-          fetchPromises.push(getDocs(qEmail));
+          queries.push(getDocs(query(collection(db, 'reservas'), where('email', '==', user.email))));
+          queries.push(getDocs(query(collection(db, 'rentals'), where('email', '==', user.email))));
         }
 
-        const snapshots = await Promise.all(fetchPromises);
-        
-        // Usamos un Map para evitar duplicados si una reserva coincide en uid y email
-        const reservasMap = new Map();
-        snapshots.forEach(snapshot => {
-          snapshot.docs.forEach(doc => {
-            reservasMap.set(doc.id, { id: doc.id, ...doc.data() });
+        const settled = await Promise.allSettled(queries);
+
+        const migratedIds = new Set<string>();
+        settled.forEach((result) => {
+          if (result.status !== 'fulfilled') return;
+          result.value.docs.forEach((d) => {
+            const data = d.data();
+            if (typeof data.migratedFromReservaId === 'string') {
+              migratedIds.add(data.migratedFromReservaId);
+            }
           });
         });
 
-        const listaReservas = Array.from(reservasMap.values()) as any[];
+        const reservasMap = new Map<string, Reserva>();
+        settled.forEach((result) => {
+          if (result.status !== 'fulfilled') return;
+          result.value.docs.forEach((d) => {
+            const data = d.data();
+            const isRentalDoc = 'firstName' in data || 'pickupDate' in data;
+            if (isRentalDoc) {
+              reservasMap.set(`rental_${d.id}`, {
+                id: `rental_${d.id}`,
+                nombreAuto: String(data.nombreAuto || data.vehicleType || 'Solicitud de Renta'),
+                fechaInicio: String(data.pickupDate || '—'),
+                fechaFin: String(data.returnDate || '—'),
+                dias: Number(data.dias || 0),
+                total: Number(data.total || 0),
+                estado: String(data.status || 'Pendiente'),
+                fechaCreacion: data.createdAt,
+              });
+            } else if (!migratedIds.has(d.id)) {
+              reservasMap.set(`reserva_${d.id}`, {
+                id: `reserva_${d.id}`,
+                nombreAuto: String(data.nombreAuto || 'Vehículo'),
+                fechaInicio: String(data.fechaInicio || '—'),
+                fechaFin: String(data.fechaFin || '—'),
+                dias: Number(data.dias || 0),
+                total: Number(data.total || 0),
+                estado: String(data.estado || 'Pendiente'),
+                fechaCreacion: data.fechaCreacion,
+              });
+            }
+          });
+        });
+
+        const listaReservas = Array.from(reservasMap.values());
 
         // Ordenamos localmente por fecha de creación (más reciente primero)
         listaReservas.sort((a, b) => {
-          const dateA = a.fechaCreacion?.toDate ? a.fechaCreacion.toDate() : new Date(a.fechaCreacion || 0);
-          const dateB = b.fechaCreacion?.toDate ? b.fechaCreacion.toDate() : new Date(b.fechaCreacion || 0);
-          return dateB.getTime() - dateA.getTime();
+          const dateA = parseFirestoreDate(a.fechaCreacion)?.getTime() || 0;
+          const dateB = parseFirestoreDate(b.fechaCreacion)?.getTime() || 0;
+          return dateB - dateA;
         });
 
-        setReservas(listaReservas as Reserva[]);
+        setReservas(listaReservas);
       } catch (error) {
         console.error("Error al obtener reservas:", error);
       } finally {
@@ -125,7 +160,9 @@ export default function MisReservasPage() {
                     <h3 className="font-bold text-[#003853] uppercase text-sm">{reserva.nombreAuto}</h3>
                     <div className="flex items-center gap-3 mt-1 text-[10px] text-gray-400 font-bold uppercase tracking-wider">
                       <span className="flex items-center gap-1"><Calendar size={12} /> {reserva.fechaInicio}</span>
-                      <span className="flex items-center gap-1"><Clock size={12} /> {reserva.dias} días</span>
+                      {reserva.dias > 0 && (
+                        <span className="flex items-center gap-1"><Clock size={12} /> {reserva.dias} días</span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -134,7 +171,9 @@ export default function MisReservasPage() {
                   <div className={`px-3 py-1 rounded-full text-[9px] font-black uppercase border ${getStatusStyle(reserva.estado)}`}>
                     {reserva.estado}
                   </div>
-                  <p className="text-lg font-black text-[#003853] mt-1">L.{reserva.total.toLocaleString()}</p>
+                  <p className="text-lg font-black text-[#003853] mt-1">
+                    {reserva.total > 0 ? `L.${reserva.total.toLocaleString()}` : 'Por cotizar'}
+                  </p>
                 </div>
               </div>
             ))}

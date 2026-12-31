@@ -2,12 +2,10 @@
 
 import { useState, useEffect, use } from 'react';
 import { useAuth } from '@/context/AuthContext';
-import { db, auth } from '@/lib/firebase';
-import { collection, addDoc } from 'firebase/firestore';
+import { auth } from '@/lib/firebase';
 import { 
   ChevronRight, 
   Users, 
-  Fuel, 
   Gauge, 
   Snowflake, 
   Info, 
@@ -47,51 +45,46 @@ export default function ReservaAutoPage({ params }: { params: Promise<{ id: stri
   const [loading, setLoading] = useState(false);
   const [fechaRecogida, setFechaRecogida] = useState('');
   const [fechaEntrega, setFechaEntrega] = useState('');
-  const [diasTotales, setDiasTotales] = useState(0);
-  const [total, setTotal] = useState(0);
 
   // Convertimos el precio de string (ej: "1,725") a número para cálculos
   const precioPorDia = autoSeleccionado 
     ? parseFloat(autoSeleccionado.price.replace(/,/g, '')) 
     : 0;
 
-  const [datosCliente, setDatosCliente] = useState({
-    nombre: '',
-    apellido: '',
-    email: '',
+  // Cálculo automático de días y total
+  const diasTotales = (() => {
+    if (!fechaRecogida || !fechaEntrega) return 0;
+    const inicio = new Date(fechaRecogida);
+    const fin = new Date(fechaEntrega);
+    const diferencia = fin.getTime() - inicio.getTime();
+    const dias = Math.ceil(diferencia / (1000 * 60 * 60 * 24));
+    return dias > 0 ? dias : 0;
+  })();
+
+  const total = diasTotales * precioPorDia;
+
+  const activeUser = user || auth.currentUser;
+  const defaultNombre = activeUser?.displayName ? activeUser.displayName.split(' ')[0] : '';
+  const defaultApellido = activeUser?.displayName
+    ? activeUser.displayName.split(' ').slice(1).join(' ')
+    : '';
+  const defaultEmail = activeUser?.email || '';
+
+  const [datosCliente, setDatosCliente] = useState<{
+    nombre: string | null;
+    apellido: string | null;
+    email: string | null;
+    telefono: string;
+  }>({
+    nombre: null,
+    apellido: null,
+    email: null,
     telefono: ''
   });
 
-  // Cálculo automático de días y total cuando cambian las fechas
-  useEffect(() => {
-    if (fechaRecogida && fechaEntrega) {
-      const inicio = new Date(fechaRecogida);
-      const fin = new Date(fechaEntrega);
-      const diferencia = fin.getTime() - inicio.getTime();
-      const dias = Math.ceil(diferencia / (1000 * 60 * 60 * 24));
-      
-      if (dias > 0) {
-        setDiasTotales(dias);
-        setTotal(dias * precioPorDia);
-      } else {
-        setDiasTotales(0);
-        setTotal(0);
-      }
-    }
-  }, [fechaRecogida, fechaEntrega, precioPorDia]);
-
-  // Autocompletar datos si el usuario tiene sesión iniciada
-  useEffect(() => {
-    const activeUser = user || auth.currentUser;
-    if (activeUser) {
-      setDatosCliente(prev => ({
-        ...prev,
-        nombre: activeUser.displayName ? activeUser.displayName.split(' ')[0] : prev.nombre,
-        apellido: activeUser.displayName ? activeUser.displayName.split(' ').slice(1).join(' ') : prev.apellido,
-        email: activeUser.email || prev.email || ''
-      }));
-    }
-  }, [user]);
+  const clienteNombre = datosCliente.nombre ?? defaultNombre;
+  const clienteApellido = datosCliente.apellido ?? defaultApellido;
+  const clienteEmail = datosCliente.email ?? defaultEmail;
 
   if (loadingVehicle) {
     return (
@@ -113,58 +106,53 @@ export default function ReservaAutoPage({ params }: { params: Promise<{ id: stri
     );
   }
 
-  const handleReserva = async (e: React.FormEvent) => {
-  e.preventDefault();
-  
-  // 1. Verificación de seguridad
-  if (diasTotales <= 0) return alert("Por favor, selecciona un rango de fechas válido.");
-  
-  setLoading(true);
+  const mapVehicleTypeToFormOption = (type: string, passengers: number): string => {
+    const normalized = type.trim().toLowerCase();
+    if (normalized.includes('pickup') || normalized.includes('pick up')) {
+      return 'Pick Up doble cabina';
+    }
+    if (normalized.includes('sedán') || normalized.includes('sedan') || normalized.includes('compacto')) {
+      return 'Turismo';
+    }
+    if (normalized.includes('van') || passengers >= 7) {
+      return 'Camioneta 7 pasajeros';
+    }
+    return 'Camioneta 5 pasajeros';
+  };
 
-  try {
-    // 2. Intentamos obtener el UID más fresco posible
-    // Si 'user' de useAuth() falla, podemos intentar con auth.currentUser directamente
-    const userIdFinal = user?.uid || auth.currentUser?.uid || 'invitado';
+  const handleReserva = (e: React.FormEvent) => {
+    e.preventDefault();
 
-    const nuevaReserva = {
-      autoId: autoSeleccionado.id,
+    if (diasTotales <= 0) {
+      alert('Por favor, selecciona un rango de fechas válido.');
+      return;
+    }
+
+    setLoading(true);
+
+    const query = new URLSearchParams({
+      autoId: String(autoSeleccionado.id),
       nombreAuto: autoSeleccionado.name,
-      clienteId: userIdFinal, // <--- Usamos la variable verificada
-      ...datosCliente,
+      autoYear: String(autoSeleccionado.year),
+      autoColor: autoSeleccionado.color || '',
+      autoImage: autoSeleccionado.image || '',
+      vehicleType: mapVehicleTypeToFormOption(
+        autoSeleccionado.type,
+        autoSeleccionado.passengers
+      ),
+      precioPorDia: String(precioPorDia),
+      dias: String(diasTotales),
+      total: String(total),
       fechaInicio: fechaRecogida,
       fechaFin: fechaEntrega,
-      dias: diasTotales,
-      total,
-      estado: 'Pendiente',
-      fechaCreacion: new Date(),
-      metodoRegistro: userIdFinal === 'invitado' ? 'Visita' : 'Usuario Registrado'
-    };
+      nombre: clienteNombre.trim(),
+      apellido: clienteApellido.trim(),
+      email: clienteEmail.trim(),
+      telefono: datosCliente.telefono.trim(),
+    });
 
-    console.log("Enviando reserva con Cliente ID:", userIdFinal); // Para que revises en consola
-
-    await addDoc(collection(db, 'reservas'), nuevaReserva);
-
-    // Enviar notificación por correo a miranda.roger@gmail.com
-    try {
-      await fetch('/api/send-reservation', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(nuevaReserva)
-      });
-    } catch (mailError) {
-      console.warn('Advertencia al enviar email de reserva:', mailError);
-    }
-    
-    alert('¡Reserva enviada con éxito!');
-    router.push('/cuenta/reservas'); 
-    
-  } catch (error) {
-    console.error("Error al procesar reserva:", error);
-    alert("Hubo un problema. Revisa tu conexión.");
-  } finally {
-    setLoading(false);
-  }
-};
+    router.push(`/rentar-auto?${query.toString()}`);
+  };
 
   return (
     <main 
@@ -293,7 +281,7 @@ export default function ReservaAutoPage({ params }: { params: Promise<{ id: stri
                     <input 
                       type="text" 
                       placeholder="Nombre" 
-                      value={datosCliente.nombre} 
+                      value={clienteNombre} 
                       onChange={(e) => setDatosCliente({...datosCliente, nombre: e.target.value})} 
                       required 
                       className="p-3 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:border-[#db5576]" 
@@ -301,7 +289,7 @@ export default function ReservaAutoPage({ params }: { params: Promise<{ id: stri
                     <input 
                       type="text" 
                       placeholder="Apellido" 
-                      value={datosCliente.apellido} 
+                      value={clienteApellido} 
                       onChange={(e) => setDatosCliente({...datosCliente, apellido: e.target.value})} 
                       required 
                       className="p-3 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:border-[#db5576]" 
@@ -310,7 +298,7 @@ export default function ReservaAutoPage({ params }: { params: Promise<{ id: stri
                   <input 
                     type="email" 
                     placeholder="Correo Electrónico" 
-                    value={datosCliente.email} 
+                    value={clienteEmail} 
                     onChange={(e) => setDatosCliente({...datosCliente, email: e.target.value})} 
                     required 
                     className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:border-[#db5576]" 
@@ -334,20 +322,25 @@ export default function ReservaAutoPage({ params }: { params: Promise<{ id: stri
                 )}
 
                 {/* Resumen de Pago y Botón */}
-                <div className="pt-6 border-t border-gray-100 flex justify-between items-center">
-                  <div>
-                    <p className="text-[10px] font-black text-gray-400 uppercase leading-none mb-1">Total Estimado</p>
-                    <p className="text-2xl font-black text-[#003853]">
-                      L.{total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </p>
+                <div className="pt-6 border-t border-gray-100 space-y-3">
+                  <div className="flex justify-between items-center gap-3">
+                    <div>
+                      <p className="text-[10px] font-black text-gray-400 uppercase leading-none mb-1">Total Estimado</p>
+                      <p className="text-2xl font-black text-[#003853]">
+                        L.{total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </p>
+                    </div>
+                    <button 
+                      type="submit" 
+                      disabled={loading} 
+                      className="bg-[#db5576] text-white px-8 py-4 rounded-full font-black uppercase text-xs tracking-widest shadow-lg shadow-pink-200/50 hover:bg-[#c24a68] transition-all cursor-pointer active:scale-95 disabled:opacity-50"
+                    >
+                      {loading ? 'Cargando...' : 'Continuar'}
+                    </button>
                   </div>
-                  <button 
-                    type="submit" 
-                    disabled={loading} 
-                    className="bg-[#db5576] text-white px-8 py-4 rounded-full font-black uppercase text-xs tracking-widest shadow-lg shadow-pink-200/50 hover:bg-[#c24a68] transition-all cursor-pointer active:scale-95 disabled:opacity-50"
-                  >
-                    {loading ? 'Procesando...' : 'Reservar'}
-                  </button>
+                  <p className="text-[11px] text-gray-400 text-center">
+                    Tus datos y cotización se transferirán automáticamente al formulario de solicitud.
+                  </p>
                 </div>
               </form>
             </div>

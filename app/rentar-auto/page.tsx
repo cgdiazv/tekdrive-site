@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { Suspense, useState, useRef } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import TermsModal from '@/components/TermsModal';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
@@ -20,8 +21,21 @@ import {
   CalendarDays,
   ShieldCheck,
   PenTool,
-  UploadCloud
+  UploadCloud,
+  Car,
+  X
 } from 'lucide-react';
+
+interface QuotedVehicle {
+  autoId: string;
+  nombreAuto: string;
+  autoYear: string;
+  autoColor: string;
+  autoImage: string;
+  precioPorDia: number;
+  initialDays: number;
+  initialTotal: number;
+}
 
 const initialFormData = {
   firstName: '', 
@@ -59,9 +73,54 @@ const initialFormData = {
   vehicleType: ''
 };
 
-export default function RentarAutoPage() {
+function RentarAutoContent() {
   const { user } = useAuth();
-  const [formData, setFormData] = useState(initialFormData);
+  const searchParams = useSearchParams();
+
+  const [formData, setFormData] = useState(() => ({
+    ...initialFormData,
+    firstName: searchParams.get('nombre') || '',
+    lastName: searchParams.get('apellido') || '',
+    email: searchParams.get('email') || '',
+    phone: searchParams.get('telefono') || '',
+    pickupDate: searchParams.get('fechaInicio') || '',
+    returnDate: searchParams.get('fechaFin') || '',
+    vehicleType: searchParams.get('vehicleType') || '',
+  }));
+
+  const [quoteInfo, setQuoteInfo] = useState<QuotedVehicle | null>(() => {
+    const nombreAuto = searchParams.get('nombreAuto');
+    if (!nombreAuto) return null;
+    const precioPorDia = parseFloat(searchParams.get('precioPorDia') || '0') || 0;
+    const initialDays = parseInt(searchParams.get('dias') || '0', 10) || 0;
+    const initialTotal = parseFloat(searchParams.get('total') || '0') || 0;
+    return {
+      autoId: searchParams.get('autoId') || '',
+      nombreAuto,
+      autoYear: searchParams.get('autoYear') || '',
+      autoColor: searchParams.get('autoColor') || '',
+      autoImage: searchParams.get('autoImage') || '',
+      precioPorDia,
+      initialDays,
+      initialTotal,
+    };
+  });
+
+  const computedDays = (() => {
+    if (formData.pickupDate && formData.returnDate) {
+      const inicio = new Date(formData.pickupDate);
+      const fin = new Date(formData.returnDate);
+      const diff = Math.ceil((fin.getTime() - inicio.getTime()) / (1000 * 60 * 60 * 24));
+      if (diff > 0) return diff;
+    }
+    return quoteInfo?.initialDays || 0;
+  })();
+
+  const computedTotal = quoteInfo
+    ? computedDays > 0 && quoteInfo.precioPorDia > 0
+      ? computedDays * quoteInfo.precioPorDia
+      : quoteInfo.initialTotal
+    : 0;
 
   // Estado multimedia
   const [licenseImg, setLicenseImg] = useState<string>('');
@@ -340,6 +399,15 @@ export default function RentarAutoPage() {
     const timestamp = new Date().toISOString();
     const requestBody = {
       ...formData,
+      ...(quoteInfo && {
+        autoId: quoteInfo.autoId,
+        nombreAuto: quoteInfo.nombreAuto,
+        autoYear: quoteInfo.autoYear,
+        autoColor: quoteInfo.autoColor,
+        precioPorDia: quoteInfo.precioPorDia,
+        dias: computedDays,
+        total: computedTotal,
+      }),
       licenseImgUrl: licenseImg,
       idImgUrl: idImg,
       selfieImgUrl: selfieImg,
@@ -378,6 +446,7 @@ export default function RentarAutoPage() {
       if (response.ok) {
         setSubmitStatus('success');
         setFormData(initialFormData);
+        setQuoteInfo(null);
         clearSignature();
         setLicenseImg(''); 
         setIdImg(''); 
@@ -427,6 +496,69 @@ export default function RentarAutoPage() {
             Completa el formulario y uno de nuestros asesores de Tekdrive se pondrá en contacto contigo a la brevedad para coordinar la entrega.
           </p>
         </div>
+
+        {/* Resumen de Cotización (cuando viene desde /autos/[id]) */}
+        {quoteInfo && (
+          <div className="mb-6 bg-white rounded-3xl border border-[#003853]/15 shadow-md overflow-hidden">
+            <div className="bg-[#003853] px-6 py-3 flex items-center justify-between text-white">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
+                <Car className="w-4 h-4 text-[#db5576]" />
+                Cotización Preseleccionada
+              </div>
+              <button
+                type="button"
+                onClick={() => setQuoteInfo(null)}
+                className="inline-flex items-center gap-1 text-[11px] text-blue-100/80 hover:text-white transition-colors cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                Quitar cotización
+              </button>
+            </div>
+            <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-4">
+                {quoteInfo.autoImage && (
+                  <div className="w-24 h-16 bg-slate-50 rounded-xl border border-slate-100 flex items-center justify-center p-1.5 shrink-0">
+                    <img
+                      src={quoteInfo.autoImage}
+                      alt={quoteInfo.nombreAuto}
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  </div>
+                )}
+                <div>
+                  <h3 className="text-base font-black text-[#003853] uppercase leading-tight">
+                    {quoteInfo.nombreAuto}
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {[
+                      quoteInfo.autoYear && `Año ${quoteInfo.autoYear}`,
+                      quoteInfo.autoColor,
+                      quoteInfo.precioPorDia > 0 &&
+                        `L.${quoteInfo.precioPorDia.toLocaleString(undefined, {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })} / día`,
+                    ]
+                      .filter(Boolean)
+                      .join(' • ')}
+                  </p>
+                  <p className="text-[11px] text-emerald-700 font-semibold mt-1">
+                    Tus fechas y datos de contacto ya fueron prellenados en el formulario.
+                  </p>
+                </div>
+              </div>
+
+              <div className="sm:text-right border-t sm:border-t-0 pt-3 sm:pt-0 border-slate-100 shrink-0">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Total Estimado {computedDays > 0 ? `(${computedDays} ${computedDays === 1 ? 'día' : 'días'})` : ''}
+                </p>
+                <p className="text-2xl font-black text-[#db5576]">
+                  L.{computedTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Formulario Principal */}
         <form onSubmit={handleFormSubmit} className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-10 shadow-xl space-y-10">
@@ -1148,5 +1280,19 @@ export default function RentarAutoPage() {
         <TermsModal isOpen={isTermsModalOpen} onClose={() => setIsTermsModalOpen(false)} />
       </div>
     </div>
+  );
+}
+
+export default function RentarAutoPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex items-center justify-center bg-slate-50/60">
+          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#db5576]" />
+        </div>
+      }
+    >
+      <RentarAutoContent />
+    </Suspense>
   );
 }

@@ -1,8 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { collection, deleteDoc, doc, getDocs, updateDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { initializeApp, deleteApp } from 'firebase/app';
+import {
+  getAuth,
+  createUserWithEmailAndPassword,
+  updateProfile,
+  signOut,
+} from 'firebase/auth';
+import { collection, deleteDoc, doc, getDocs, setDoc, updateDoc } from 'firebase/firestore';
+import { db, firebaseConfig } from '@/lib/firebase';
 import {
   formatCurrency,
   formatDateShort,
@@ -17,9 +24,7 @@ import SortableHeader, {
 import {
   Search,
   RefreshCw,
-  Users,
-  ShieldCheck,
-  UserCheck,
+  Plus,
   Edit3,
   Trash2,
   X,
@@ -30,6 +35,8 @@ import {
   Car,
   CheckCircle2,
   AlertCircle,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 
 interface AdminUserRecord {
@@ -93,6 +100,22 @@ export default function AdminUsuariosPage() {
 
   const [deleteTarget, setDeleteTarget] = useState<AdminUserRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [showCreatePassword, setShowCreatePassword] = useState(false);
+  const [createError, setCreateError] = useState('');
+  const [createForm, setCreateForm] = useState({
+    nombre: '',
+    email: '',
+    password: '',
+    telefono: '',
+    rol: 'cliente',
+    direccion: '',
+    ciudad: '',
+    estado: '',
+    notasAdmin: '',
+  });
 
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -295,6 +318,90 @@ export default function AdminUsuariosPage() {
     }
   };
 
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreateError('');
+
+    const trimmedEmail = createForm.email.trim().toLowerCase();
+    const trimmedName = createForm.nombre.trim();
+
+    if (!trimmedName || !trimmedEmail || createForm.password.length < 6) {
+      setCreateError('Completa nombre, correo y una contraseña de al menos 6 caracteres.');
+      return;
+    }
+
+    setCreating(true);
+    let secondaryApp: ReturnType<typeof initializeApp> | null = null;
+
+    try {
+      secondaryApp = initializeApp(firebaseConfig, `create-user-${Date.now()}`);
+      const secondaryAuth = getAuth(secondaryApp);
+      const cred = await createUserWithEmailAndPassword(
+        secondaryAuth,
+        trimmedEmail,
+        createForm.password
+      );
+      await updateProfile(cred.user, { displayName: trimmedName });
+      await signOut(secondaryAuth);
+
+      await setDoc(doc(db, 'usuarios', cred.user.uid), {
+        uid: cred.user.uid,
+        nombre: trimmedName,
+        email: trimmedEmail,
+        rol: isAdminEmail(trimmedEmail) ? 'admin' : createForm.rol,
+        telefono: createForm.telefono.trim(),
+        direccion: createForm.direccion.trim(),
+        ciudad: createForm.ciudad.trim(),
+        estado: createForm.estado.trim(),
+        codigoPostal: '',
+        activo: true,
+        notasAdmin: createForm.notasAdmin.trim(),
+        fechaRegistro: new Date().toISOString(),
+        preferencias: {
+          idioma: 'es',
+          notificacionesEmail: true,
+        },
+      });
+
+      setCreateOpen(false);
+      setCreateForm({
+        nombre: '',
+        email: '',
+        password: '',
+        telefono: '',
+        rol: 'cliente',
+        direccion: '',
+        ciudad: '',
+        estado: '',
+        notasAdmin: '',
+      });
+      setShowCreatePassword(false);
+      await loadData();
+      showToast('success', `Usuario "${trimmedName}" creado correctamente.`);
+    } catch (error: unknown) {
+      const code = (error as { code?: string })?.code;
+      if (code === 'auth/email-already-in-use') {
+        setCreateError('Este correo electrónico ya está registrado.');
+      } else if (code === 'auth/weak-password') {
+        setCreateError('La contraseña debe tener al menos 6 caracteres.');
+      } else if (code === 'auth/invalid-email') {
+        setCreateError('El correo electrónico no tiene un formato válido.');
+      } else {
+        console.error('Error creando usuario:', error);
+        setCreateError('No se pudo crear el usuario en la base de datos.');
+      }
+    } finally {
+      if (secondaryApp) {
+        try {
+          await deleteApp(secondaryApp);
+        } catch {
+          // Ignorar error de limpieza
+        }
+      }
+      setCreating(false);
+    }
+  };
+
   const q = search.trim().toLowerCase();
   const filteredUsers = users.filter((u) => {
     const matchesSearch =
@@ -341,9 +448,6 @@ export default function AdminUsuariosPage() {
     });
   })();
 
-  const adminCount = users.filter((u) => u.rol === 'admin').length;
-  const activeCount = users.filter((u) => u.activo).length;
-
   return (
     <div className="space-y-4">
       {toast && (
@@ -363,47 +467,8 @@ export default function AdminUsuariosPage() {
         </div>
       )}
 
-      {/* Mini Stats */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-xl bg-[#003853]/10 text-[#003853] flex items-center justify-center">
-            <Users className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-2xl font-black text-[#003853]">{users.length}</p>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
-              Total Usuarios
-            </p>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
-            <UserCheck className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-2xl font-black text-[#003853]">{activeCount}</p>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
-              Cuentas Activas
-            </p>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-xl bg-[#db5576]/10 text-[#db5576] flex items-center justify-center">
-            <ShieldCheck className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-2xl font-black text-[#003853]">{adminCount}</p>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
-              Administradores
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Filters */}
-      <div className="bg-white rounded-2xl p-3.5 border border-gray-100 shadow-sm flex flex-col md:flex-row gap-3 md:items-center justify-between">
+      {/* Toolbar */}
+      <div className="bg-white rounded-2xl p-3.5 border border-gray-100 shadow-sm flex flex-col lg:flex-row gap-3 lg:items-center justify-between">
         <div className="flex flex-col sm:flex-row gap-3 flex-1">
           <div className="relative flex-1 max-w-md">
             <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -437,13 +502,26 @@ export default function AdminUsuariosPage() {
           </select>
         </div>
 
-        <button
-          onClick={handleReload}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#003853] text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          Actualizar
-        </button>
+        <div className="flex items-center gap-2.5">
+          <button
+            onClick={handleReload}
+            className="p-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#003853] transition-colors cursor-pointer"
+            title="Actualizar usuarios"
+            aria-label="Actualizar usuarios"
+          >
+            <RefreshCw className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => {
+              setCreateError('');
+              setCreateOpen(true);
+            }}
+            className="inline-flex items-center justify-center gap-2 bg-[#db5576] hover:bg-[#c24a68] text-white px-5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider shadow-sm transition-colors cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Nuevo Usuario
+          </button>
+        </div>
       </div>
 
       {/* Users Table */}
@@ -776,6 +854,190 @@ export default function AdminUsuariosPage() {
                 >
                   <Save className="w-3.5 h-3.5" />
                   {saving ? 'Guardando...' : 'Guardar Cambios'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Create New User Modal */}
+      {createOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-lg w-full overflow-hidden my-8">
+            <div className="bg-[#003853] px-6 py-5 text-white flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-bold uppercase">Crear Nuevo Usuario</h3>
+                <p className="text-blue-100/80 text-xs">
+                  Registra una nueva cuenta de cliente en la base de datos
+                </p>
+              </div>
+              <button
+                onClick={() => setCreateOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateUser} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+              {createError && (
+                <div className="bg-rose-50 text-rose-700 text-xs p-3 rounded-xl border border-rose-200 font-semibold flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{createError}</span>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[10px] font-black text-[#003853] uppercase mb-1 tracking-wider">
+                  Nombre Completo *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={createForm.nombre}
+                  onChange={(e) => setCreateForm({ ...createForm, nombre: e.target.value })}
+                  placeholder="Ej: María Fernanda López"
+                  className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:border-[#db5576]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-black text-[#003853] uppercase mb-1 tracking-wider">
+                  Correo Electrónico *
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={createForm.email}
+                  onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })}
+                  placeholder="correo@ejemplo.com"
+                  className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:border-[#db5576]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-black text-[#003853] uppercase mb-1 tracking-wider">
+                  Contraseña * (mínimo 6 caracteres)
+                </label>
+                <div className="relative">
+                  <input
+                    type={showCreatePassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={createForm.password}
+                    onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })}
+                    placeholder="••••••••"
+                    className="w-full pl-3.5 pr-10 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:border-[#db5576]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowCreatePassword((prev) => !prev)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-[#db5576] cursor-pointer"
+                    aria-label={showCreatePassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                  >
+                    {showCreatePassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-black text-[#003853] uppercase mb-1 tracking-wider">
+                    Teléfono
+                  </label>
+                  <input
+                    type="tel"
+                    value={createForm.telefono}
+                    onChange={(e) => setCreateForm({ ...createForm, telefono: e.target.value })}
+                    placeholder="+504 ..."
+                    className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:border-[#db5576]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-black text-[#003853] uppercase mb-1 tracking-wider">
+                    Rol
+                  </label>
+                  <select
+                    value={createForm.rol}
+                    onChange={(e) => setCreateForm({ ...createForm, rol: e.target.value })}
+                    className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:border-[#db5576]"
+                  >
+                    <option value="cliente">Cliente</option>
+                    <option value="admin">Administrador</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-black text-[#003853] uppercase mb-1 tracking-wider">
+                    Ciudad
+                  </label>
+                  <input
+                    type="text"
+                    value={createForm.ciudad}
+                    onChange={(e) => setCreateForm({ ...createForm, ciudad: e.target.value })}
+                    placeholder="San Pedro Sula"
+                    className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:border-[#db5576]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-black text-[#003853] uppercase mb-1 tracking-wider">
+                    Departamento
+                  </label>
+                  <input
+                    type="text"
+                    value={createForm.estado}
+                    onChange={(e) => setCreateForm({ ...createForm, estado: e.target.value })}
+                    placeholder="Cortés"
+                    className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:border-[#db5576]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-black text-[#003853] uppercase mb-1 tracking-wider">
+                  Dirección (Opcional)
+                </label>
+                <input
+                  type="text"
+                  value={createForm.direccion}
+                  onChange={(e) => setCreateForm({ ...createForm, direccion: e.target.value })}
+                  className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:border-[#db5576]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-black text-[#003853] uppercase mb-1 tracking-wider">
+                  Notas internas (Opcional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={createForm.notasAdmin}
+                  onChange={(e) => setCreateForm({ ...createForm, notasAdmin: e.target.value })}
+                  className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm outline-none focus:border-[#db5576]"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-2 border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={() => setCreateOpen(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-bold uppercase text-gray-500 hover:bg-gray-100 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={creating}
+                  className="px-6 py-2.5 rounded-xl bg-[#db5576] hover:bg-[#c24a68] text-white text-xs font-bold uppercase tracking-wider shadow-md cursor-pointer disabled:opacity-50"
+                >
+                  {creating ? 'Creando...' : 'Crear Usuario'}
                 </button>
               </div>
             </form>

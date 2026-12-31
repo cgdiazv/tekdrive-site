@@ -83,6 +83,7 @@ export default function MisReservasPage() {
   // Función para dar color al badge de estado
   const getStatusStyle = (status: string) => {
     switch (status.toLowerCase()) {
+      case 'aprobada':
       case 'confirmada': return 'bg-green-100 text-green-700 border-green-200';
       case 'pendiente': return 'bg-yellow-100 text-yellow-700 border-yellow-200';
       case 'cancelada': return 'bg-red-100 text-red-700 border-red-200';

@@ -21,8 +21,9 @@ export default function ProfilePage() {
       // 1. Cerrar sesión en Firebase
       await signOut(auth);
       
-      // 2. Eliminar la cookie de sesión (CRÍTICO para el middleware)
+      // 2. Eliminar la cookie de sesión (CRÍTICO para el proxy)
       Cookies.remove('session', { path: '/' });
+      Cookies.remove('admin_session', { path: '/' });
       
       // 3. Forzamos la redirección al login con una carga limpia
       window.location.href = '/login';

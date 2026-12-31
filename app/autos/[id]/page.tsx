@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link'; 
 import { useRouter } from 'next/navigation';
-import { carsData } from '@/data/cars';
+import { defaultVehicles, fetchVehicleById, Vehicle } from '@/lib/vehicles';
 
 export default function ReservaAutoPage({ params }: { params: Promise<{ id: string }> }) {
   const { user } = useAuth();
@@ -25,8 +25,24 @@ export default function ReservaAutoPage({ params }: { params: Promise<{ id: stri
   const resolvedParams = use(params);
   const autoId = resolvedParams.id;
 
-  // Buscamos el auto específico en nuestra data centralizada
-  const autoSeleccionado = carsData.find(car => car.id.toString() === autoId);
+  const initialVehicle =
+    defaultVehicles.find((car) => car.id === autoId || String(car.legacyId) === autoId) || null;
+  const [autoSeleccionado, setAutoSeleccionado] = useState<Vehicle | null>(initialVehicle);
+  const [loadingVehicle, setLoadingVehicle] = useState(!initialVehicle);
+
+  useEffect(() => {
+    let active = true;
+    fetchVehicleById(autoId)
+      .then((found) => {
+        if (active && found) setAutoSeleccionado(found);
+      })
+      .finally(() => {
+        if (active) setLoadingVehicle(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [autoId]);
 
   const [loading, setLoading] = useState(false);
   const [fechaRecogida, setFechaRecogida] = useState('');
@@ -76,6 +92,14 @@ export default function ReservaAutoPage({ params }: { params: Promise<{ id: stri
       }));
     }
   }, [user]);
+
+  if (loadingVehicle) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#f8f9fb]">
+        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#db5576]" />
+      </div>
+    );
+  }
 
   // Pantalla de error si el ID no coincide con ningún auto
   if (!autoSeleccionado) {

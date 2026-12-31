@@ -2,13 +2,13 @@
 import { useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { User, Menu, X } from 'lucide-react';
+import { User, Menu, X, Shield } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
 
 export default function Navbar() {
   const [isOpen, setIsOpen] = useState(false);
-  
-  // Simulación de estado de sesión (Integrar con tu Auth real después)
-  const [isLoggedIn] = useState(false); 
+  const { user, isAdmin } = useAuth();
+  const isLoggedIn = !!user;
   const cuentaPath = isLoggedIn ? "/cuenta" : "/login";
 
   return (
@@ -50,13 +50,24 @@ export default function Navbar() {
             </div>
           ))}
 
+          {/* Botón ADMIN (visible solo si el usuario es admin) */}
+          {isAdmin && (
+            <Link
+              href="/admin"
+              className="flex items-center gap-1.5 bg-[#db5576] text-white px-4 py-2 rounded-full text-xs font-bold hover:bg-[#c24a68] transition-all duration-300 shadow-sm uppercase tracking-wider"
+            >
+              <Shield className="w-3.5 h-3.5" />
+              ADMIN
+            </Link>
+          )}
+
           {/* Botón CUENTA - Desktop */}
           <Link 
             href={cuentaPath}
             className="flex items-center gap-2 bg-[#003853] text-white px-5 py-2 rounded-full text-sm font-bold hover:bg-[#db5576] transition-all duration-300 shadow-sm"
           >
             <User className="w-4 h-4" />
-            CUENTA
+            {isLoggedIn ? 'MI CUENTA' : 'CUENTA'}
           </Link>
         </div>
 
@@ -86,6 +97,18 @@ export default function Navbar() {
             <Link href="/preguntas" onClick={() => setIsOpen(false)} className="text-[#003853] font-bold text-sm uppercase border-b border-gray-50 pb-2">Preguntas Frecuentes</Link>
             <Link href="/contacto" onClick={() => setIsOpen(false)} className="text-[#003853] font-bold text-sm uppercase border-b border-gray-50 pb-2">Contáctenos</Link>
             
+            {/* Botón ADMIN - Mobile */}
+            {isAdmin && (
+              <Link
+                href="/admin"
+                onClick={() => setIsOpen(false)}
+                className="flex items-center justify-center gap-3 w-full bg-[#003853] text-white py-3.5 rounded-xl font-bold uppercase tracking-widest text-xs shadow-md"
+              >
+                <Shield className="w-4 h-4" />
+                Panel Admin
+              </Link>
+            )}
+
             {/* Botón CUENTA - Mobile */}
             <Link 
               href={cuentaPath}

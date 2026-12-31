@@ -1,12 +1,11 @@
 'use client';
-import { useState } from 'react';
 import Link from 'next/link';
+import { useAuth } from '@/context/AuthContext';
 
 export default function Footer() {
   const currentYear = new Date().getFullYear();
-  
-  // Simulación de estado de sesión (Integrar con tu Auth real después)
-  const [isLoggedIn] = useState(false); 
+  const { user } = useAuth();
+  const isLoggedIn = !!user;
   const authPath = (path: string) => isLoggedIn ? path : "/login";
 
   return (

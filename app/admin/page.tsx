@@ -192,80 +192,80 @@ export default function AdminDashboardPage() {
       )}
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         <Link
           href="/admin/vehiculos"
-          className="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm hover:shadow-md transition-all group"
+          className="bg-white rounded-2xl p-3.5 sm:p-4 border border-gray-100 shadow-sm hover:shadow-md transition-all group min-w-0"
         >
-          <div className="flex items-center justify-between mb-4">
-            <div className="w-11 h-11 rounded-xl bg-[#003853]/10 text-[#003853] flex items-center justify-center">
-              <Car className="w-5 h-5" />
+          <div className="flex items-center justify-between gap-2 mb-3 sm:mb-4">
+            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-[#003853]/10 text-[#003853] flex items-center justify-center shrink-0">
+              <Car className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700">
-              {availableVehicles} disponibles
+            <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full bg-emerald-50 text-emerald-700 truncate">
+              {availableVehicles} disp.
             </span>
           </div>
-          <p className="text-3xl font-black text-[#003853]">{vehicles.length}</p>
-          <p className="text-xs font-bold uppercase tracking-wider text-gray-400 mt-1 flex items-center justify-between">
-            Vehículos en Flota
-            <ArrowRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity text-[#db5576]" />
+          <p className="text-2xl sm:text-3xl font-black text-[#003853]">{vehicles.length}</p>
+          <p className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-gray-400 mt-1 flex items-center justify-between gap-1">
+            <span className="truncate">Vehículos</span>
+            <ArrowRight className="w-3.5 h-3.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity text-[#db5576]" />
           </p>
         </Link>
 
         <Link
           href="/admin/reservas"
-          className="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm hover:shadow-md transition-all group"
+          className="bg-white rounded-2xl p-3.5 sm:p-4 border border-gray-100 shadow-sm hover:shadow-md transition-all group min-w-0"
         >
-          <div className="flex items-center justify-between mb-4">
-            <div className="w-11 h-11 rounded-xl bg-[#db5576]/10 text-[#db5576] flex items-center justify-center">
-              <CalendarCheck className="w-5 h-5" />
+          <div className="flex items-center justify-between gap-2 mb-3 sm:mb-4">
+            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-[#db5576]/10 text-[#db5576] flex items-center justify-center shrink-0">
+              <CalendarCheck className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-50 text-amber-700">
-              {pendingSolicitudes} pendientes
+            <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full bg-amber-50 text-amber-700 truncate">
+              {pendingSolicitudes} pend.
             </span>
           </div>
-          <p className="text-3xl font-black text-[#003853]">
+          <p className="text-2xl sm:text-3xl font-black text-[#003853]">
             {solicitudes.length}
           </p>
-          <p className="text-xs font-bold uppercase tracking-wider text-gray-400 mt-1 flex items-center justify-between">
-            Solicitudes de Renta
-            <ArrowRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity text-[#db5576]" />
+          <p className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-gray-400 mt-1 flex items-center justify-between gap-1">
+            <span className="truncate">Solicitudes</span>
+            <ArrowRight className="w-3.5 h-3.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity text-[#db5576]" />
           </p>
         </Link>
 
-        <div className="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm">
-          <div className="flex items-center justify-between mb-4">
-            <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
-              <DollarSign className="w-5 h-5" />
+        <div className="bg-white rounded-2xl p-3.5 sm:p-4 border border-gray-100 shadow-sm min-w-0">
+          <div className="flex items-center justify-between gap-2 mb-3 sm:mb-4">
+            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+              <DollarSign className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-gray-100 text-gray-600">
+            <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full bg-gray-100 text-gray-600 truncate">
               Aprobadas
             </span>
           </div>
-          <p className="text-2xl sm:text-3xl font-black text-[#003853] truncate">
+          <p className="text-lg sm:text-2xl xl:text-3xl font-black text-[#003853] truncate">
             {formatCurrency(estimatedRevenue)}
           </p>
-          <p className="text-xs font-bold uppercase tracking-wider text-gray-400 mt-1">
+          <p className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-gray-400 mt-1 truncate">
             Ingresos Aprobados
           </p>
         </div>
 
         <Link
           href="/admin/usuarios"
-          className="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm hover:shadow-md transition-all group"
+          className="bg-white rounded-2xl p-3.5 sm:p-4 border border-gray-100 shadow-sm hover:shadow-md transition-all group min-w-0"
         >
-          <div className="flex items-center justify-between mb-4">
-            <div className="w-11 h-11 rounded-xl bg-[#4882a1]/15 text-[#4882a1] flex items-center justify-center">
-              <Users className="w-5 h-5" />
+          <div className="flex items-center justify-between gap-2 mb-3 sm:mb-4">
+            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-[#4882a1]/15 text-[#4882a1] flex items-center justify-center shrink-0">
+              <Users className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-blue-50 text-[#003853]">
+            <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full bg-blue-50 text-[#003853] truncate">
               Cuentas
             </span>
           </div>
-          <p className="text-3xl font-black text-[#003853]">{usersCount}</p>
-          <p className="text-xs font-bold uppercase tracking-wider text-gray-400 mt-1 flex items-center justify-between">
-            Usuarios Registrados
-            <ArrowRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity text-[#db5576]" />
+          <p className="text-2xl sm:text-3xl font-black text-[#003853]">{usersCount}</p>
+          <p className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-gray-400 mt-1 flex items-center justify-between gap-1">
+            <span className="truncate">Usuarios</span>
+            <ArrowRight className="w-3.5 h-3.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity text-[#db5576]" />
           </p>
         </Link>
       </div>

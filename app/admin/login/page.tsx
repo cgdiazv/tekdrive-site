@@ -138,16 +138,6 @@ export default function AdminLoginPage() {
   return (
     <main className="min-h-screen bg-white flex items-center justify-center p-6">
       <div className="w-full max-w-md">
-        <div className="mb-6 text-center">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-2 text-gray-400 hover:text-[#003853] text-xs font-bold uppercase tracking-widest transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Volver al sitio web
-          </Link>
-        </div>
-
         <div className="bg-white rounded-3xl shadow-xl overflow-hidden border border-gray-100">
           {/* Header */}
           <div className="bg-[#003853] px-8 py-8 text-center relative overflow-hidden">
@@ -247,6 +237,16 @@ export default function AdminLoginPage() {
               </p>
             </div>
           </div>
+        </div>
+
+        <div className="mt-6 text-center">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 text-gray-400 hover:text-[#003853] text-xs font-bold uppercase tracking-widest transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Volver al sitio web
+          </Link>
         </div>
       </div>
     </main>
